@@ -92,7 +92,7 @@ export function WhatsAppSection({
                       type="tel"
                       value={whatsappNumber}
                       onChange={(e) => onUpdateWhatsAppNumber(e.target.value)}
-                      placeholder="+234 800 000 0000"
+                      placeholder="07078187296"
                       className="min-h-[44px] w-full rounded-lg border border-[#2563EB] bg-white px-3.5 py-2 font-mono text-sm text-[#081226] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     <p className="mt-1.5 text-xs text-[#64748B]">

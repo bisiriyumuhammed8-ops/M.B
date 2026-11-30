@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { label: 'Laptops', href: '#laptops' },
   { label: 'Training', href: '#training' },
   { label: 'Pricing', href: '#pricing' },
+  { label: 'Location', href: '#location' },
   { label: 'WhatsApp', href: '#whatsapp' },
 ];
 

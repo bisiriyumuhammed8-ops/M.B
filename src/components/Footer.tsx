@@ -1,4 +1,9 @@
-import { BRAND_NAME, buildWhatsAppUrl } from '../data/workstationData';
+import { MapPin } from 'lucide-react';
+import {
+  BRAND_NAME,
+  buildWhatsAppUrl,
+  COMPANY_ADDRESS,
+} from '../data/workstationData';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface FooterProps {
@@ -22,6 +27,13 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
             <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
               Computer engineering workstations, mobile engineering laptops, children&apos;s computer training, and direct specialist support.
             </p>
+            <a
+              href="#location"
+              className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-[#60A5FA] hover:text-white transition-colors"
+            >
+              <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{COMPANY_ADDRESS}</span>
+            </a>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-[#CBD5E1]">
@@ -36,6 +48,9 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
             </a>
             <a href="#pricing" className="py-1 hover:text-white transition-colors">
               Pricing
+            </a>
+            <a href="#location" className="py-1 hover:text-white transition-colors">
+              Location
             </a>
             <a
               href={whatsappUrl}

@@ -83,7 +83,7 @@ export function ChildTrainingSection({
     const matchedProgram = TRAINING_PROGRAMS.find((p) => p.title === selectedProgram);
     const programPrice = matchedProgram
       ? prices[matchedProgram.id] ?? matchedProgram.defaultPrice
-      : '$120';
+      : '₦25,000';
 
     setSubmitting(true);
     try {
