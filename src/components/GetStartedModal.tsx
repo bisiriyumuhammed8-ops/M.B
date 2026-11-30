@@ -1,0 +1,368 @@
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  BRAND_NAME,
+  buildWhatsAppUrl,
+  FORMSPREE_ENDPOINT,
+  LAPTOP_MODELS,
+  PRICING_TIERS,
+} from '../data/workstationData';
+import type { AuthUser } from './AuthModal';
+import { WhatsAppIcon } from './WhatsAppIcon';
+
+interface GetStartedModalProps {
+  isOpen: boolean;
+  selectedItemId: string;
+  prices: Record<string, string>;
+  whatsappNumber: string;
+  authToken: string | null;
+  authUser: AuthUser | null;
+  onClose: () => void;
+  onSelectItemId: (itemId: string) => void;
+  onInquirySaved: () => void;
+}
+
+const ALL_OPTIONS = [
+  ...PRICING_TIERS.map((tier) => ({
+    id: tier.id,
+    name: tier.name,
+    defaultPrice: tier.defaultPrice,
+  })),
+  ...LAPTOP_MODELS.map((laptop) => ({
+    id: laptop.id,
+    name: laptop.name,
+    defaultPrice: laptop.defaultPrice,
+  })),
+];
+
+export function GetStartedModal({
+  isOpen,
+  selectedItemId,
+  prices,
+  whatsappNumber,
+  authToken,
+  authUser,
+  onClose,
+  onSelectItemId,
+  onInquirySaved,
+}: GetStartedModalProps) {
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [notes, setNotes] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    if (authUser) {
+      setFullName((prev) => prev || authUser.name);
+      setEmail((prev) => prev || authUser.email);
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) {
+    return null;
+  }
+
+  const activeOption =
+    ALL_OPTIONS.find((item) => item.id === selectedItemId) ?? ALL_OPTIONS[1];
+  const activePrice = prices[activeOption.id] || activeOption.defaultPrice;
+  const whatsappUrl = buildWhatsAppUrl(
+    whatsappNumber,
+    `Hello ${BRAND_NAME}! I want to get started with ${activeOption.name} (${activePrice}).`
+  );
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
+    const trimmedNotes = notes.trim();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!trimmedName || trimmedName.length < 2) {
+      setErrorMessage('Please enter your full name.');
+      return;
+    }
+
+    if (!emailPattern.test(trimmedEmail)) {
+      setErrorMessage('Please enter a valid work email address.');
+      return;
+    }
+
+    setErrorMessage('');
+    setSubmitting(true);
+
+    try {
+      const formspreeResponse = await fetch(FORMSPREE_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          _subject: `${BRAND_NAME} Hardware Inquiry: ${activeOption.name}`,
+          formType: 'Workstation & Laptop Inquiry',
+          name: trimmedName,
+          email: trimmedEmail,
+          configuration: activeOption.name,
+          price: activePrice,
+          notes: trimmedNotes || 'None provided',
+        }),
+      });
+
+      if (!formspreeResponse.ok) {
+        const fsData = (await formspreeResponse.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        setErrorMessage(
+          fsData.error || 'Could not deliver your inquiry. Please try again.'
+        );
+        return;
+      }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+
+      await fetch('/api/inquiries', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          contactName: trimmedName,
+          contactEmail: trimmedEmail,
+          selectionName: activeOption.name,
+          priceDisplay: activePrice,
+          notes: trimmedNotes,
+        }),
+      }).catch(() => null);
+
+      setSubmitted(true);
+      if (authToken) {
+        onInquirySaved();
+      }
+    } catch {
+      setErrorMessage('Network error while submitting your request. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleClose = () => {
+    setSubmitted(false);
+    setErrorMessage('');
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="get-started-title"
+    >
+      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-[#0F172A] shadow-2xl sm:p-8">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
+              Workstation &amp; Laptop Inquiry
+            </p>
+            <h2 id="get-started-title" className="mt-1 text-xl font-bold text-[#081226] sm:text-2xl">
+              Get Started with {BRAND_NAME}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Close modal"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-200 bg-[#F8FAFC] text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {submitted ? (
+          <div className="mt-6 space-y-5 border-t border-slate-200 pt-6">
+            <div className="flex items-start gap-3 rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF] p-4">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB]" aria-hidden="true" />
+              <div className="text-sm leading-relaxed text-[#0F172A]">
+                <p className="font-semibold">Configuration request sent</p>
+                <p className="mt-1 text-[#334155]">
+                  Thank you, {fullName.trim()}. {BRAND_NAME} has received your request for{' '}
+                  <span className="font-semibold text-[#081226]">{activeOption.name}</span>{' '}
+                  ({activePrice}) and will respond to{' '}
+                  <span className="font-semibold text-[#081226]">{email.trim()}</span>.
+                </p>
+                {authUser && (
+                  <p className="mt-2 text-xs font-medium text-[#2563EB]">
+                    Saved to your signed-in account ({authUser.email}).
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1EBE5D]"
+              >
+                <WhatsAppIcon className="h-5 w-5" />
+                <span>Follow up on WhatsApp</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={handleClose}
+                className="flex min-h-[46px] flex-1 items-center justify-center rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] cursor-pointer"
+              >
+                Return to Page
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="tier-select"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
+                Selected Configuration
+              </label>
+              <select
+                id="tier-select"
+                value={selectedItemId}
+                onChange={(e) => onSelectItemId(e.target.value)}
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+              >
+                <optgroup label="Workstations">
+                  {PRICING_TIERS.map((tier) => (
+                    <option key={tier.id} value={tier.id}>
+                      {tier.name} — {prices[tier.id] || tier.defaultPrice}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Engineering Laptops">
+                  {LAPTOP_MODELS.map((laptop) => (
+                    <option key={laptop.id} value={laptop.id}>
+                      {laptop.name} — {prices[laptop.id] || laptop.defaultPrice}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="full-name"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
+                Full Name
+              </label>
+              <input
+                id="full-name"
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Jordan Ellis"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="work-email"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
+                Work Email
+              </label>
+              <input
+                id="work-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="jordan@engineering-lab.com"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="project-notes"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
+                Hardware or Toolchain Requirements (Optional)
+              </label>
+              <textarea
+                id="project-notes"
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="PCB CAD seats, FPGA synthesis targets, or networking speed requirements"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+              />
+            </div>
+
+            {errorMessage && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 text-xs font-semibold text-[#0F172A] hover:text-[#2563EB] transition-colors"
+              >
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#25D366] text-white">
+                  <WhatsAppIcon className="h-3.5 w-3.5" />
+                </span>
+                <span>Chat on WhatsApp instead</span>
+              </a>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-4 py-2.5 text-sm font-medium text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="min-h-[44px] rounded-xl bg-[#E04F00] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+                >
+                  {submitting ? 'Sending...' : 'Submit Request'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

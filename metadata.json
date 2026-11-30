@@ -1,0 +1,6 @@
+{
+  "name": "Vektor Systems — Computer Engineering Workstation",
+  "description": "Modern computer engineering workstation platform covering hardware design, systems programming, high-speed networking, and technical support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
