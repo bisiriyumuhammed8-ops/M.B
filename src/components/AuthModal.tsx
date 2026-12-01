@@ -1,6 +1,8 @@
 import { AlertCircle, LogOut, UserCheck, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { BRAND_NAME } from '../data/workstationData';
+import { EASE_SETTLE } from './MotionPrimitives';
 
 export interface AuthUser {
   id: string;
@@ -25,11 +27,23 @@ export interface SavedTrainingRegistration {
   createdAt: string;
 }
 
+export interface SavedDeliveryRequest {
+  id: string;
+  itemName: string;
+  quantity: number;
+  deliveryZone: string;
+  deliveryFee: string;
+  deliveryAddress: string;
+  preferredWindow: string;
+  createdAt: string;
+}
+
 interface AuthModalProps {
   isOpen: boolean;
   user: AuthUser | null;
   inquiries: SavedInquiry[];
   trainingRegistrations: SavedTrainingRegistration[];
+  deliveryRequests: SavedDeliveryRequest[];
   loadingRecords: boolean;
   onClose: () => void;
   onAuthenticated: (token: string, user: AuthUser) => void;
@@ -41,6 +55,7 @@ export function AuthModal({
   user,
   inquiries,
   trainingRegistrations,
+  deliveryRequests,
   loadingRecords,
   onClose,
   onAuthenticated,
@@ -63,10 +78,6 @@ export function AuthModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
-
-  if (!isOpen) {
-    return null;
-  }
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -125,13 +136,26 @@ export function AuthModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="auth-modal-title"
-    >
-      <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-[#0F172A] shadow-2xl sm:p-8">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="auth-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: EASE_SETTLE }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: EASE_SETTLE }}
+            className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-[#0F172A] shadow-2xl sm:p-8"
+          >
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
@@ -230,6 +254,40 @@ export function AuthModal({
                       )}
                       <p className="mt-1.5 text-[11px] text-[#64748B]">
                         Submitted {new Date(item.createdAt).toLocaleDateString()}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div>
+              <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                Saved Delivery Requests
+              </h3>
+              {loadingRecords ? (
+                <p className="mt-2 text-sm text-[#64748B]">Loading delivery requests...</p>
+              ) : deliveryRequests.length === 0 ? (
+                <p className="mt-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-sm text-[#475569]">
+                  No saved delivery requests yet.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2.5">
+                  {deliveryRequests.map((reqItem) => (
+                    <li
+                      key={reqItem.id}
+                      className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-semibold text-[#081226]">
+                          {reqItem.quantity}x {reqItem.itemName}
+                        </p>
+                        <span className="font-mono text-xs font-semibold text-[#2563EB] tabular-nums">
+                          {reqItem.deliveryFee}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#475569]">
+                        {reqItem.deliveryZone} · {reqItem.deliveryAddress}
                       </p>
                     </li>
                   ))}
@@ -360,7 +418,9 @@ export function AuthModal({
             </form>
           </div>
         )}
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

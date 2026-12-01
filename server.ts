@@ -52,10 +52,27 @@ interface StoredTrainingRegistration {
   createdAt: string;
 }
 
+interface StoredDeliveryRequest {
+  id: string;
+  userId: string | null;
+  recipientName: string;
+  recipientEmail: string;
+  recipientPhone: string;
+  itemName: string;
+  quantity: number;
+  deliveryZone: string;
+  deliveryFee: string;
+  deliveryAddress: string;
+  preferredWindow: string;
+  notes: string;
+  createdAt: string;
+}
+
 interface DataStore {
   users: StoredUser[];
   inquiries: StoredInquiry[];
   trainingRegistrations: StoredTrainingRegistration[];
+  deliveryRequests: StoredDeliveryRequest[];
 }
 
 interface PublicUser {
@@ -85,6 +102,7 @@ function readStore(): DataStore {
         users: [],
         inquiries: [],
         trainingRegistrations: [],
+        deliveryRequests: [],
       };
       fs.writeFileSync(STORE_PATH, JSON.stringify(empty, null, 2), 'utf8');
       return empty;
@@ -97,9 +115,12 @@ function readStore(): DataStore {
       trainingRegistrations: Array.isArray(parsed.trainingRegistrations)
         ? parsed.trainingRegistrations
         : [],
+      deliveryRequests: Array.isArray(parsed.deliveryRequests)
+        ? parsed.deliveryRequests
+        : [],
     };
   } catch {
-    return { users: [], inquiries: [], trainingRegistrations: [] };
+    return { users: [], inquiries: [], trainingRegistrations: [], deliveryRequests: [] };
   }
 }
 
@@ -406,6 +427,124 @@ async function startServer() {
     writeStore(store);
 
     res.status(201).json({ registration });
+  });
+
+  app.get('/api/delivery-requests', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.authUser?.id;
+    const store = readStore();
+    const deliveryRequests = store.deliveryRequests
+      .filter((item) => item.userId === userId)
+      .slice(-20)
+      .reverse();
+    res.json({ deliveryRequests });
+  });
+
+  app.post('/api/delivery-requests', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const recipientName = typeof body.recipientName === 'string' ? body.recipientName.trim() : '';
+    const recipientEmail =
+      typeof body.recipientEmail === 'string' ? body.recipientEmail.trim().toLowerCase() : '';
+    const recipientPhone =
+      typeof body.recipientPhone === 'string' ? body.recipientPhone.trim() : '';
+    const itemName = typeof body.itemName === 'string' ? body.itemName.trim() : '';
+    const quantity =
+      typeof body.quantity === 'number'
+        ? body.quantity
+        : Number.parseInt(String(body.quantity ?? '1'), 10);
+    const deliveryZone = typeof body.deliveryZone === 'string' ? body.deliveryZone.trim() : '';
+    const deliveryFee = typeof body.deliveryFee === 'string' ? body.deliveryFee.trim() : '₦0';
+    const deliveryAddress =
+      typeof body.deliveryAddress === 'string' ? body.deliveryAddress.trim() : '';
+    const preferredWindow =
+      typeof body.preferredWindow === 'string' ? body.preferredWindow.trim() : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+
+    if (recipientName.length < 2 || recipientName.length > 80) {
+      res.status(400).json({ error: 'Please enter the recipient full name.' });
+      return;
+    }
+    if (!EMAIL_PATTERN.test(recipientEmail) || recipientEmail.length > 120) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (recipientPhone.length < 6 || recipientPhone.length > 25) {
+      res.status(400).json({ error: 'Please enter a valid phone or WhatsApp number.' });
+      return;
+    }
+    if (itemName.length < 2 || itemName.length > 120) {
+      res.status(400).json({ error: 'Please select an item for delivery.' });
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+      res.status(400).json({ error: 'Please enter a quantity between 1 and 50.' });
+      return;
+    }
+    if (deliveryZone.length < 2 || deliveryZone.length > 100) {
+      res.status(400).json({ error: 'Please select a delivery zone.' });
+      return;
+    }
+    if (deliveryAddress.length < 5 || deliveryAddress.length > 240) {
+      res.status(400).json({ error: 'Please enter the full delivery street address.' });
+      return;
+    }
+    if (preferredWindow.length < 2 || preferredWindow.length > 60) {
+      res.status(400).json({ error: 'Please select a preferred delivery time window.' });
+      return;
+    }
+
+    const authUser = extractBearerUser(req);
+    const store = readStore();
+
+    const deliveryRequest: StoredDeliveryRequest = {
+      id: crypto.randomUUID(),
+      userId: authUser ? authUser.id : null,
+      recipientName,
+      recipientEmail,
+      recipientPhone,
+      itemName,
+      quantity,
+      deliveryZone,
+      deliveryFee: deliveryFee.slice(0, 40) || '₦0',
+      deliveryAddress,
+      preferredWindow,
+      notes,
+      createdAt: new Date().toISOString(),
+    };
+
+    store.deliveryRequests.push(deliveryRequest);
+    writeStore(store);
+
+    res.status(201).json({ deliveryRequest });
+  });
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const protoHeader = req.headers['x-forwarded-proto'];
+    const protocol = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : req.protocol;
+    const host = req.get('host');
+    const origin = process.env.APP_URL?.replace(/\/+$/, '') || (host ? `${protocol}://${host}` : '');
+    const sitemapLine = origin ? `Sitemap: ${origin}/sitemap.xml\n` : '';
+    res.type('text/plain').send(`User-agent: *\nAllow: /\n${sitemapLine}`);
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const protoHeader = req.headers['x-forwarded-proto'];
+    const protocol = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : req.protocol;
+    const host = req.get('host');
+    const origin =
+      process.env.APP_URL?.replace(/\/+$/, '') || (host ? `${protocol}://${host}` : 'https://mmtechsolution.com');
+    const lastMod = new Date().toISOString().split('T')[0];
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${origin}/</loc>
+    <lastmod>${lastMod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>`;
+
+    res.type('application/xml').send(xml);
   });
 
   if (process.env.NODE_ENV !== 'production') {

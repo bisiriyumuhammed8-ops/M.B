@@ -5,6 +5,7 @@ import {
   buildWhatsAppUrl,
   DEFAULT_WHATSAPP_NUMBER,
 } from '../data/workstationData';
+import { RevealBlock } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface WhatsAppSectionProps {
@@ -33,9 +34,9 @@ export function WhatsAppSection({
   const whatsappUrl = buildWhatsAppUrl(whatsappNumber, combinedMessage);
 
   return (
-    <section id="whatsapp" className="border-b border-slate-200 bg-white py-14 sm:py-20">
+    <section id="whatsapp" className="border-b border-slate-200 bg-[#F8FAFC] py-14 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8 lg:p-10">
+        <RevealBlock className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 lg:p-10 shadow-sm">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-6">
               <div className="inline-flex items-center gap-3">
@@ -156,7 +157,7 @@ export function WhatsAppSection({
               </div>
             </div>
           </div>
-        </div>
+        </RevealBlock>
       </div>
     </section>
   );

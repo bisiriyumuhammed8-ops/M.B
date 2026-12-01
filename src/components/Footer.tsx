@@ -3,6 +3,7 @@ import {
   BRAND_NAME,
   buildWhatsAppUrl,
   COMPANY_ADDRESS,
+  COMPANY_LEGAL_NAME,
 } from '../data/workstationData';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
@@ -23,7 +24,9 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-8 border-b border-[#1E3A6E] pb-10 md:flex-row md:items-center md:justify-between">
           <div className="max-w-md">
-            <p className="text-base font-bold tracking-tight text-white">{BRAND_NAME}</p>
+            <p className="text-base font-bold tracking-tight text-white">
+              {COMPANY_LEGAL_NAME}
+            </p>
             <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
               Computer engineering workstations, mobile engineering laptops, children&apos;s computer training, and direct specialist support.
             </p>
@@ -48,6 +51,9 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
             </a>
             <a href="#pricing" className="py-1 hover:text-white transition-colors">
               Pricing
+            </a>
+            <a href="#delivery" className="py-1 hover:text-white transition-colors">
+              Delivery
             </a>
             <a href="#location" className="py-1 hover:text-white transition-colors">
               Location
@@ -81,7 +87,7 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
         </div>
 
         <div className="mt-6 flex flex-col gap-2 text-xs text-[#94A3B8] sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} {BRAND_NAME}. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} {COMPANY_LEGAL_NAME}. All rights reserved.</p>
           <p>Workstation engineering, youth computer training &amp; support</p>
         </div>
       </div>

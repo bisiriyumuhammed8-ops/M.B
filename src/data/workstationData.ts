@@ -12,6 +12,8 @@ export interface PricingTier {
   id: string;
   name: string;
   subtitle: string;
+  image: string;
+  imageAlt: string;
   defaultPrice: string;
   billingNote: string;
   featured?: boolean;
@@ -41,6 +43,7 @@ export interface TrainingProgram {
 }
 
 export const BRAND_NAME = 'M.M TECH';
+export const COMPANY_LEGAL_NAME = 'M.M TECH SOLUTION';
 export const DEFAULT_WHATSAPP_NUMBER = '07078187296';
 export const FORMSPREE_ENDPOINT = 'https://formspree.io/f/xrpqwklk';
 export const COMPANY_ADDRESS = 'No. 7 Sanusi Street, Ijeshatedo, Surulere';
@@ -48,6 +51,58 @@ export const COMPANY_FULL_ADDRESS = 'No. 7 Sanusi Street, Ijeshatedo, Surulere, 
 export const GOOGLE_MAPS_DIRECTIONS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
   COMPANY_FULL_ADDRESS
 )}`;
+
+export interface DeliveryZone {
+  id: string;
+  label: string;
+  fee: string;
+  eta: string;
+  description: string;
+}
+
+export const DELIVERY_ZONES: DeliveryZone[] = [
+  {
+    id: 'surulere',
+    label: 'Surulere & Ijeshatedo',
+    fee: '₦2,500',
+    eta: 'Same day (2–5 hrs)',
+    description: 'Direct courier dispatch from our No. 7 Sanusi Street office.',
+  },
+  {
+    id: 'lagos-mainland',
+    label: 'Lagos Mainland',
+    fee: '₦4,000',
+    eta: 'Same day / Next day',
+    description: 'Yaba, Ikeja, Festac, Isolo, Maryland, and surrounding areas.',
+  },
+  {
+    id: 'lagos-island',
+    label: 'Lagos Island',
+    fee: '₦5,500',
+    eta: 'Same day / Next day',
+    description: 'Victoria Island, Ikoyi, Lekki Phase 1, Chevron, and Ajah.',
+  },
+  {
+    id: 'interstate',
+    label: 'Outside Lagos (Nationwide)',
+    fee: '₦9,500',
+    eta: '2–4 business days',
+    description: 'Insured protective transit to Abuja, Port Harcourt, Ibadan, and beyond.',
+  },
+  {
+    id: 'pickup',
+    label: 'Office Pickup (Surulere)',
+    fee: '₦0',
+    eta: 'Ready on confirmation',
+    description: 'Inspect and collect directly at No. 7 Sanusi Street, Ijeshatedo.',
+  },
+];
+
+export const DELIVERY_TIME_WINDOWS = [
+  'Morning (9:00 AM – 12:00 PM)',
+  'Afternoon (12:00 PM – 4:00 PM)',
+  'Evening (4:00 PM – 6:30 PM)',
+];
 
 export function sanitizePhoneDigits(phone: string): string {
   const digits = phone.replace(/\D/g, '');
@@ -256,6 +311,9 @@ export const PRICING_TIERS: PricingTier[] = [
     id: 'standard',
     name: 'Standard Workstation',
     subtitle: 'For individual engineers and hardware prototyping',
+    image: '/src/assets/images/standard_workstation_pc_1796121784559.jpg',
+    imageAlt:
+      'M.M TECH SOLUTION Standard Workstation desktop tower paired with calibrated engineering monitor displaying CAD schematics',
     defaultPrice: '₦380,000',
     billingNote: 'Per workstation',
     includes: [
@@ -269,6 +327,9 @@ export const PRICING_TIERS: PricingTier[] = [
     id: 'pro',
     name: 'Engineering Pro',
     subtitle: 'For production hardware and firmware teams',
+    image: '/src/assets/images/hero_engineering_workstation_1796041770234.jpg',
+    imageAlt:
+      'M.M TECH SOLUTION Engineering Pro workstation tower beside dual monitors displaying multi-layer PCB routing and firmware code',
     defaultPrice: '₦650,000',
     billingNote: 'Per workstation',
     featured: true,
@@ -284,6 +345,9 @@ export const PRICING_TIERS: PricingTier[] = [
     id: 'enterprise',
     name: 'Enterprise Lab',
     subtitle: 'For multi-lab deployments and shared clusters',
+    image: '/src/assets/images/enterprise_lab_cluster_1796121784550.jpg',
+    imageAlt:
+      'M.M TECH SOLUTION Enterprise Lab multi-node rackmount workstation server cluster and high-speed fabric switches',
     defaultPrice: '₦1,250,000',
     billingNote: 'Custom deployment',
     includes: [
@@ -293,4 +357,41 @@ export const PRICING_TIERS: PricingTier[] = [
       'Dedicated 24/7 technical support engineer',
     ],
   },
+];
+
+export interface SystemCatalogItem {
+  id: string;
+  kind: 'laptop' | 'workstation';
+  name: string;
+  category: string;
+  image: string;
+  imageAlt: string;
+  defaultPrice: string;
+  summary: string;
+  specs: string[];
+}
+
+export const ALL_SYSTEM_CATALOG: SystemCatalogItem[] = [
+  ...LAPTOP_MODELS.map((laptop) => ({
+    id: laptop.id,
+    kind: 'laptop' as const,
+    name: laptop.name,
+    category: laptop.category,
+    image: laptop.image,
+    imageAlt: laptop.imageAlt,
+    defaultPrice: laptop.defaultPrice,
+    summary: laptop.summary,
+    specs: laptop.specs,
+  })),
+  ...PRICING_TIERS.map((tier) => ({
+    id: tier.id,
+    kind: 'workstation' as const,
+    name: tier.name,
+    category: tier.billingNote,
+    image: tier.image,
+    imageAlt: tier.imageAlt,
+    defaultPrice: tier.defaultPrice,
+    summary: tier.subtitle,
+    specs: tier.includes,
+  })),
 ];

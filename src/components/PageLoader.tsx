@@ -1,5 +1,7 @@
+import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { BRAND_NAME } from '../data/workstationData';
+import { EASE_SETTLE } from './MotionPrimitives';
 
 interface PageLoaderProps {
   onComplete: () => void;
@@ -44,20 +46,33 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
   }, [onComplete]);
 
   return (
-    <div
+    <motion.div
       role="status"
       aria-live="polite"
       aria-label={`Loading ${BRAND_NAME}`}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#081226] px-6 text-white transition-opacity duration-300 ${
-        fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'
+      initial={{ opacity: 1 }}
+      animate={{ opacity: fadingOut ? 0 : 1 }}
+      transition={{ duration: 0.3, ease: EASE_SETTLE }}
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#081226] px-6 text-white ${
+        fadingOut ? 'pointer-events-none' : ''
       }`}
     >
-      <div className="w-full max-w-xs text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#2563EB]/40 bg-[#0E1D3B]">
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: fadingOut ? 0.98 : 1 }}
+        transition={{ duration: 0.36, ease: EASE_SETTLE }}
+        className="w-full max-w-xs text-center"
+      >
+        <motion.div
+          initial={{ scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.4, ease: EASE_SETTLE }}
+          className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#2563EB]/40 bg-[#0E1D3B] shadow-lg shadow-[#2563EB]/10"
+        >
           <span className="font-mono text-lg font-bold tracking-tight text-[#60A5FA]">
             MM
           </span>
-        </div>
+        </motion.div>
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">
           {BRAND_NAME}
@@ -86,11 +101,11 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
             setFadingOut(true);
             window.setTimeout(onComplete, 180);
           }}
-          className="mt-8 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#1E3A6E] bg-[#0E1D3B] px-4 py-1.5 text-xs font-medium text-[#CBD5E1] transition-colors hover:border-[#2563EB] hover:text-white cursor-pointer"
+          className="mt-8 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#1E3A6E] bg-[#0E1D3B] px-4 py-1.5 text-xs font-medium text-[#CBD5E1] transition-[transform,color,border-color] duration-150 hover:border-[#2563EB] hover:text-white active:scale-[0.98] cursor-pointer"
         >
           Enter Website
         </button>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

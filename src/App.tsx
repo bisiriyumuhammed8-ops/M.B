@@ -4,15 +4,18 @@
  */
 
 import { MapPin } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   AuthModal,
   type AuthUser,
+  type SavedDeliveryRequest,
   type SavedInquiry,
   type SavedTrainingRegistration,
 } from './components/AuthModal';
 import { CapabilitiesSection } from './components/CapabilitiesSection';
 import { ChildTrainingSection } from './components/ChildTrainingSection';
+import { DeliveryRequestSection } from './components/DeliveryRequestSection';
 import { Footer } from './components/Footer';
 import { GetStartedModal } from './components/GetStartedModal';
 import { HeroSection } from './components/HeroSection';
@@ -21,6 +24,7 @@ import { LocationMapSection } from './components/LocationMapSection';
 import { Navbar } from './components/Navbar';
 import { PageLoader } from './components/PageLoader';
 import { PricingSection } from './components/PricingSection';
+import { SystemPreviewModal } from './components/SystemPreviewModal';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 import { WhatsAppSection } from './components/WhatsAppSection';
 import {
@@ -33,6 +37,7 @@ import {
   TRAINING_PROGRAMS,
   type LaptopModel,
   type PricingTier,
+  type SystemCatalogItem,
 } from './data/workstationData';
 
 const INITIAL_PRICES: Record<string, string> = Object.fromEntries([
@@ -49,6 +54,8 @@ export default function App() {
 
   const [getStartedOpen, setGetStartedOpen] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string>('pro');
+  const [deliveryItemName, setDeliveryItemName] = useState<string>('');
+  const [previewSystemId, setPreviewSystemId] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(null);
@@ -57,6 +64,7 @@ export default function App() {
   const [trainingRegistrations, setTrainingRegistrations] = useState<
     SavedTrainingRegistration[]
   >([]);
+  const [deliveryRequests, setDeliveryRequests] = useState<SavedDeliveryRequest[]>([]);
   const [loadingRecords, setLoadingRecords] = useState(false);
 
   useEffect(() => {
@@ -67,14 +75,36 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute('href', canonicalUrl);
+
+    let ogUrlMeta = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (!ogUrlMeta) {
+      ogUrlMeta = document.createElement('meta');
+      ogUrlMeta.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrlMeta);
+    }
+    ogUrlMeta.setAttribute('content', canonicalUrl);
+  }, []);
+
   const fetchAccountRecords = useCallback(async (token: string) => {
     setLoadingRecords(true);
     try {
-      const [inqRes, trainRes] = await Promise.all([
+      const [inqRes, trainRes, delivRes] = await Promise.all([
         fetch('/api/inquiries', {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetch('/api/training-registrations', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch('/api/delivery-requests', {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
@@ -89,6 +119,14 @@ export default function App() {
         };
         setTrainingRegistrations(
           Array.isArray(data.registrations) ? data.registrations : []
+        );
+      }
+      if (delivRes.ok) {
+        const data = (await delivRes.json()) as {
+          deliveryRequests?: SavedDeliveryRequest[];
+        };
+        setDeliveryRequests(
+          Array.isArray(data.deliveryRequests) ? data.deliveryRequests : []
         );
       }
     } catch {
@@ -109,13 +147,22 @@ export default function App() {
     setAuthUser(null);
     setInquiries([]);
     setTrainingRegistrations([]);
+    setDeliveryRequests([]);
   };
 
-  const handleOpenGetStarted = (selection?: PricingTier | LaptopModel) => {
+  const handleOpenGetStarted = (selection?: PricingTier | LaptopModel | SystemCatalogItem) => {
     if (selection) {
       setSelectedItemId(selection.id);
     }
     setGetStartedOpen(true);
+  };
+
+  const handleRequestDelivery = (item: LaptopModel | SystemCatalogItem) => {
+    setDeliveryItemName(item.name);
+    const target = document.getElementById('delivery');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const handleUpdatePrice = (itemId: string, value: string) => {
@@ -139,7 +186,8 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-white text-[#0F172A]">
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen overflow-x-hidden bg-white text-[#0F172A]">
       {!hasEntered && <PageLoader onComplete={handleLoaderComplete} />}
 
       {quotaExceeded && (
@@ -199,11 +247,14 @@ export default function App() {
         <HeroSection
           whatsappNumber={whatsappNumber}
           onGetStarted={() => handleOpenGetStarted()}
+          onPreviewHeroSystem={() => setPreviewSystemId('pro')}
         />
         <LaptopsSection
           prices={prices}
           whatsappNumber={whatsappNumber}
           onSelectLaptop={(laptop) => handleOpenGetStarted(laptop)}
+          onRequestDelivery={handleRequestDelivery}
+          onPreviewLaptop={(laptop) => setPreviewSystemId(laptop.id)}
         />
         <ChildTrainingSection
           prices={prices}
@@ -222,6 +273,20 @@ export default function App() {
           onUpdatePrice={handleUpdatePrice}
           onResetPrices={handleResetPrices}
           onSelectTier={(tier) => handleOpenGetStarted(tier)}
+          onPreviewTier={(tier) => setPreviewSystemId(tier.id)}
+        />
+        <DeliveryRequestSection
+          prices={prices}
+          whatsappNumber={whatsappNumber}
+          authToken={authToken}
+          authUser={authUser}
+          preselectedItemName={deliveryItemName}
+          onPreviewSystem={(itemId) => setPreviewSystemId(itemId)}
+          onDeliverySaved={() => {
+            if (authToken) {
+              void fetchAccountRecords(authToken);
+            }
+          }}
         />
         <WhatsAppSection
           whatsappNumber={whatsappNumber}
@@ -257,10 +322,27 @@ export default function App() {
         authUser={authUser}
         onClose={() => setGetStartedOpen(false)}
         onSelectItemId={setSelectedItemId}
+        onPreviewSystem={(itemId) => setPreviewSystemId(itemId)}
         onInquirySaved={() => {
           if (authToken) {
             void fetchAccountRecords(authToken);
           }
+        }}
+      />
+
+      <SystemPreviewModal
+        systemId={previewSystemId}
+        prices={prices}
+        whatsappNumber={whatsappNumber}
+        onClose={() => setPreviewSystemId(null)}
+        onSelectSystemId={(itemId) => setPreviewSystemId(itemId)}
+        onOrderSystem={(item) => {
+          setPreviewSystemId(null);
+          handleOpenGetStarted(item);
+        }}
+        onRequestDelivery={(item) => {
+          setPreviewSystemId(null);
+          handleRequestDelivery(item);
         }}
       />
 
@@ -269,11 +351,13 @@ export default function App() {
         user={authUser}
         inquiries={inquiries}
         trainingRegistrations={trainingRegistrations}
+        deliveryRequests={deliveryRequests}
         loadingRecords={loadingRecords}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
         onLogout={handleLogout}
       />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }

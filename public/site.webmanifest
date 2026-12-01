@@ -1,0 +1,16 @@
+{
+  "name": "M.M TECH SOLUTION",
+  "short_name": "M.M TECH",
+  "description": "Computer engineering workstations, HP, Dell, Lenovo and Apple laptops, doorstep delivery, and youth computer training in Surulere, Lagos.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#081226",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

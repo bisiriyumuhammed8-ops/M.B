@@ -1,4 +1,5 @@
 import { AlertCircle, Check, CheckCircle2, GraduationCap } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BRAND_NAME,
@@ -8,6 +9,7 @@ import {
   TRAINING_SCHEDULES,
 } from '../data/workstationData';
 import type { AuthUser } from './AuthModal';
+import { EASE_SETTLE, RevealBlock } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface ChildTrainingSectionProps {
@@ -172,7 +174,7 @@ export function ChildTrainingSection({
   return (
     <section id="training" className="border-b border-slate-200 bg-[#F8FAFC] py-14 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
+        <RevealBlock className="max-w-2xl">
           <p className="text-sm font-semibold tracking-wide text-[#2563EB]">
             {BRAND_NAME} Youth Academy
           </p>
@@ -182,11 +184,11 @@ export function ChildTrainingSection({
           <p className="mt-3 text-base leading-relaxed text-[#475569]">
             Practical, instructor-led computer literacy, coding, and hardware engineering classes designed for young learners aged 5 to 18.
           </p>
-        </div>
+        </RevealBlock>
 
         <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
           {/* Left Column: 3 Age-Appropriate Training Tracks */}
-          <div className="space-y-4 lg:col-span-5">
+          <RevealBlock delay={0.06} className="space-y-4 lg:col-span-5">
             {TRAINING_PROGRAMS.map((program) => {
               const isSelected = selectedProgram === program.title;
               const currentPrice = prices[program.id] ?? program.defaultPrice;
@@ -196,9 +198,9 @@ export function ChildTrainingSection({
                   key={program.id}
                   type="button"
                   onClick={() => setSelectedProgram(program.title)}
-                  className={`w-full rounded-2xl border p-5 text-left transition-colors duration-150 cursor-pointer ${
+                  className={`w-full rounded-2xl border p-5 text-left transition-[transform,background-color,border-color,box-shadow] duration-200 hover:-translate-y-0.5 cursor-pointer ${
                     isSelected
-                      ? 'border-[#2563EB] bg-[#081226] text-white'
+                      ? 'border-[#2563EB] bg-[#081226] text-white shadow-sm'
                       : 'border-slate-200 bg-white text-[#0F172A] hover:border-[#2563EB]/60'
                   }`}
                 >
@@ -254,10 +256,13 @@ export function ChildTrainingSection({
                 </button>
               );
             })}
-          </div>
+          </RevealBlock>
 
           {/* Right Column: Parent Registration Form */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-8 lg:col-span-7">
+          <RevealBlock
+            delay={0.12}
+            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-8 lg:col-span-7"
+          >
             <div className="flex items-center gap-3 border-b border-slate-200 pb-5">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2563EB]/10 text-[#2563EB]">
                 <GraduationCap className="h-5 w-5" aria-hidden="true" />
@@ -273,7 +278,12 @@ export function ChildTrainingSection({
             </div>
 
             {submittedRecord ? (
-              <div className="mt-6 space-y-5">
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.28, ease: EASE_SETTLE }}
+                className="mt-6 space-y-5"
+              >
                 <div className="flex items-start gap-3 rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF] p-4">
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB]" aria-hidden="true" />
                   <div className="text-sm leading-relaxed text-[#0F172A]">
@@ -311,7 +321,7 @@ export function ChildTrainingSection({
                     Register Another Child
                   </button>
                 </div>
-              </div>
+              </motion.div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -504,7 +514,7 @@ export function ChildTrainingSection({
                 </div>
               </form>
             )}
-          </div>
+          </RevealBlock>
         </div>
       </div>
     </section>

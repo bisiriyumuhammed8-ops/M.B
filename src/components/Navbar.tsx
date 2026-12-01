@@ -2,6 +2,7 @@ import { Menu, User, X } from 'lucide-react';
 import { useState } from 'react';
 import { BRAND_NAME } from '../data/workstationData';
 import type { AuthUser } from './AuthModal';
+import { ScrollProgressRule } from './MotionPrimitives';
 
 interface NavbarProps {
   user: AuthUser | null;
@@ -13,8 +14,8 @@ const NAV_LINKS = [
   { label: 'Laptops', href: '#laptops' },
   { label: 'Training', href: '#training' },
   { label: 'Pricing', href: '#pricing' },
+  { label: 'Delivery', href: '#delivery' },
   { label: 'Location', href: '#location' },
-  { label: 'WhatsApp', href: '#whatsapp' },
 ];
 
 export function Navbar({ user, onOpenAuth, onGetStarted }: NavbarProps) {
@@ -120,6 +121,7 @@ export function Navbar({ user, onOpenAuth, onGetStarted }: NavbarProps) {
           </nav>
         </div>
       )}
+      <ScrollProgressRule />
     </header>
   );
 }

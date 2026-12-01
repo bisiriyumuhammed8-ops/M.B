@@ -18,6 +18,7 @@ import {
   COMPANY_FULL_ADDRESS,
   GOOGLE_MAPS_DIRECTIONS_URL,
 } from '../data/workstationData';
+import { RevealBlock } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface LocationMapSectionProps {
@@ -249,10 +250,10 @@ export function LocationMapSection({ whatsappNumber }: LocationMapSectionProps) 
   return (
     <section
       id="location"
-      className="border-b border-slate-200 bg-[#F8FAFC] py-14 sm:py-20"
+      className="border-b border-slate-200 bg-white py-14 sm:py-20"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
+        <RevealBlock className="max-w-2xl">
           <p className="text-sm font-semibold tracking-wide text-[#2563EB]">
             Office &amp; Training Center
           </p>
@@ -262,11 +263,11 @@ export function LocationMapSection({ whatsappNumber }: LocationMapSectionProps) 
           <p className="mt-3 text-base leading-relaxed text-[#475569]">
             Inspect engineering laptops in person, drop off workstations for servicing, or bring your child to our hands-on computer training lab.
           </p>
-        </div>
+        </RevealBlock>
 
-        <div className="mt-8 grid grid-cols-1 gap-6 lg:mt-10 lg:grid-cols-12 lg:items-stretch">
+        <RevealBlock delay={0.08} className="mt-8 grid grid-cols-1 gap-6 lg:mt-10 lg:grid-cols-12 lg:items-stretch">
           {/* Address & Directions Card */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 shadow-sm lg:col-span-5">
             <div className="space-y-5">
               <div className="flex items-start gap-3.5">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
@@ -353,7 +354,7 @@ export function LocationMapSection({ whatsappNumber }: LocationMapSectionProps) 
               </div>
             )}
           </div>
-        </div>
+        </RevealBlock>
       </div>
     </section>
   );

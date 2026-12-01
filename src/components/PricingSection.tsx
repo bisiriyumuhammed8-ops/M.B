@@ -1,4 +1,4 @@
-import { Check, Pencil, RotateCcw } from 'lucide-react';
+import { Check, Cpu, Eye, Pencil, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import {
   LAPTOP_MODELS,
@@ -6,12 +6,14 @@ import {
   TRAINING_PROGRAMS,
   type PricingTier,
 } from '../data/workstationData';
+import { RevealBlock, StaggerCard } from './MotionPrimitives';
 
 interface PricingSectionProps {
   prices: Record<string, string>;
   onUpdatePrice: (itemId: string, value: string) => void;
   onResetPrices: () => void;
   onSelectTier: (tier: PricingTier) => void;
+  onPreviewTier: (tier: PricingTier) => void;
 }
 
 export function PricingSection({
@@ -19,8 +21,10 @@ export function PricingSection({
   onUpdatePrice,
   onResetPrices,
   onSelectTier,
+  onPreviewTier,
 }: PricingSectionProps) {
   const [isEditingPrices, setIsEditingPrices] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const hasCustomPrices = [
     ...PRICING_TIERS,
@@ -31,7 +35,7 @@ export function PricingSection({
   return (
     <section id="pricing" className="border-b border-slate-200 bg-[#F8FAFC] py-14 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <RevealBlock className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
             <p className="text-sm font-semibold tracking-wide text-[#2563EB]">
               Workstation Pricing
@@ -70,23 +74,55 @@ export function PricingSection({
               <span>{isEditingPrices ? 'Done Editing' : 'Customize Prices'}</span>
             </button>
           </div>
-        </div>
+        </RevealBlock>
 
         <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-stretch">
-          {PRICING_TIERS.map((tier) => {
+          {PRICING_TIERS.map((tier, index) => {
             const currentPrice = prices[tier.id] ?? tier.defaultPrice;
             const isFeatured = Boolean(tier.featured);
 
             return (
-              <article
-                key={tier.id}
-                className={`flex flex-col justify-between rounded-2xl border p-5 sm:p-8 ${
-                  isFeatured
-                    ? 'border-[#2563EB] bg-[#081226] text-white'
-                    : 'border-slate-200 bg-white text-[#0F172A]'
-                }`}
-              >
+              <StaggerCard key={tier.id} index={index} className="flex">
+                <article
+                  className={`group flex w-full flex-col justify-between rounded-2xl border p-5 sm:p-7 transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:shadow-md ${
+                    isFeatured
+                      ? 'border-[#2563EB] bg-[#081226] text-white'
+                      : 'border-slate-200 bg-white text-[#0F172A]'
+                  }`}
+                >
                 <div>
+                  <button
+                    type="button"
+                    onClick={() => onPreviewTier(tier)}
+                    aria-label={`View full picture of ${tier.name}`}
+                    className={`relative mb-5 block aspect-[4/3] w-full overflow-hidden rounded-xl border text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                      isFeatured
+                        ? 'border-[#1E3A6E] bg-[#0E1D3B]'
+                        : 'border-slate-200 bg-[#081226]'
+                    }`}
+                  >
+                    {!failedImages[tier.id] ? (
+                      <img
+                        src={tier.image}
+                        alt={tier.imageAlt}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImages((prev) => ({ ...prev, [tier.id]: true }))
+                        }
+                        className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center text-white">
+                        <Cpu className="h-8 w-8 text-[#60A5FA]" aria-hidden="true" />
+                        <p className="mt-2 text-sm font-semibold">{tier.name}</p>
+                      </div>
+                    )}
+                    <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-[#081226]/80 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs transition-colors group-hover:bg-[#2563EB]">
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>View Photo</span>
+                    </span>
+                  </button>
+
                   {tier.featuredLabel && (
                     <p className="mb-2 text-xs font-semibold tracking-wide text-[#60A5FA]">
                       {tier.featuredLabel}
@@ -193,7 +229,8 @@ export function PricingSection({
                     Get Started
                   </button>
                 </div>
-              </article>
+                </article>
+              </StaggerCard>
             );
           })}
         </div>

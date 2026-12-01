@@ -1,6 +1,8 @@
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  ALL_SYSTEM_CATALOG,
   BRAND_NAME,
   buildWhatsAppUrl,
   FORMSPREE_ENDPOINT,
@@ -8,6 +10,7 @@ import {
   PRICING_TIERS,
 } from '../data/workstationData';
 import type { AuthUser } from './AuthModal';
+import { EASE_SETTLE } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface GetStartedModalProps {
@@ -19,21 +22,9 @@ interface GetStartedModalProps {
   authUser: AuthUser | null;
   onClose: () => void;
   onSelectItemId: (itemId: string) => void;
+  onPreviewSystem: (itemId: string) => void;
   onInquirySaved: () => void;
 }
-
-const ALL_OPTIONS = [
-  ...PRICING_TIERS.map((tier) => ({
-    id: tier.id,
-    name: tier.name,
-    defaultPrice: tier.defaultPrice,
-  })),
-  ...LAPTOP_MODELS.map((laptop) => ({
-    id: laptop.id,
-    name: laptop.name,
-    defaultPrice: laptop.defaultPrice,
-  })),
-];
 
 export function GetStartedModal({
   isOpen,
@@ -44,6 +35,7 @@ export function GetStartedModal({
   authUser,
   onClose,
   onSelectItemId,
+  onPreviewSystem,
   onInquirySaved,
 }: GetStartedModalProps) {
   const [fullName, setFullName] = useState('');
@@ -71,12 +63,10 @@ export function GetStartedModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) {
-    return null;
-  }
-
   const activeOption =
-    ALL_OPTIONS.find((item) => item.id === selectedItemId) ?? ALL_OPTIONS[1];
+    ALL_SYSTEM_CATALOG.find((item) => item.id === selectedItemId) ??
+    ALL_SYSTEM_CATALOG.find((item) => item.id === 'pro') ??
+    ALL_SYSTEM_CATALOG[0];
   const activePrice = prices[activeOption.id] || activeOption.defaultPrice;
   const whatsappUrl = buildWhatsAppUrl(
     whatsappNumber,
@@ -168,13 +158,26 @@ export function GetStartedModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="get-started-title"
-    >
-      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-[#0F172A] shadow-2xl sm:p-8">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="get-started-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: EASE_SETTLE }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="get-started-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: EASE_SETTLE }}
+            className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-[#0F172A] shadow-2xl sm:p-8"
+          >
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
@@ -265,6 +268,39 @@ export function GetStartedModal({
                   ))}
                 </optgroup>
               </select>
+
+              {/* Selected System Picture Preview */}
+              <div className="mt-3 flex items-center gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5">
+                <button
+                  type="button"
+                  onClick={() => onPreviewSystem(activeOption.id)}
+                  aria-label={`View larger photo of ${activeOption.name}`}
+                  className="h-16 w-22 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-[#081226] cursor-pointer"
+                >
+                  <img
+                    src={activeOption.image}
+                    alt={activeOption.imageAlt}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-[#081226]">
+                    {activeOption.name}
+                  </p>
+                  <p className="font-mono text-xs font-semibold text-[#2563EB] tabular-nums">
+                    {activePrice}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onPreviewSystem(activeOption.id)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] cursor-pointer"
+                >
+                  <Eye className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                  <span>View Photo</span>
+                </button>
+              </div>
             </div>
 
             <div>
@@ -362,7 +398,9 @@ export function GetStartedModal({
             </div>
           </form>
         )}
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
