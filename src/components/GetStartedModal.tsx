@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Eye, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, RefreshCw, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -9,6 +9,7 @@ import {
   PRICING_TIERS,
   type LaptopModel,
 } from '../data/workstationData';
+import { safeFetchJson } from '../utils/network';
 import type { AuthUser } from './AuthModal';
 import { EASE_SETTLE } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -44,8 +45,27 @@ export function GetStartedModal({
   const [email, setEmail] = useState('');
   const [notes, setNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [canRetry, setCanRetry] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCanRetry(false);
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (authUser) {
@@ -78,12 +98,13 @@ export function GetStartedModal({
     `Hello ${BRAND_NAME}! I want to get started with ${activeOption.name} (${activePrice}).`
   );
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitInquiry = async () => {
     const trimmedName = fullName.trim();
     const trimmedEmail = email.trim();
     const trimmedNotes = notes.trim();
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    setCanRetry(false);
 
     if (!trimmedName || trimmedName.length < 2) {
       setErrorMessage('Please enter your full name.');
@@ -98,67 +119,71 @@ export function GetStartedModal({
     setErrorMessage('');
     setSubmitting(true);
 
-    try {
-      const formspreeResponse = await fetch(FORMSPREE_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          _subject: `${BRAND_NAME} Hardware Inquiry: ${activeOption.name}`,
-          formType: 'Workstation & Laptop Inquiry',
-          name: trimmedName,
-          email: trimmedEmail,
-          configuration: activeOption.name,
-          price: activePrice,
-          notes: trimmedNotes || 'None provided',
-        }),
-      });
-
-      if (!formspreeResponse.ok) {
-        const fsData = (await formspreeResponse.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setErrorMessage(
-          fsData.error || 'Could not deliver your inquiry. Please try again.'
-        );
-        return;
-      }
-
-      const headers: Record<string, string> = {
+    const fsRes = await safeFetchJson<{
+      error?: string;
+      errors?: Array<{ message?: string }>;
+    }>(FORMSPREE_ENDPOINT, {
+      method: 'POST',
+      headers: {
         'Content-Type': 'application/json',
-      };
-      if (authToken) {
-        headers.Authorization = `Bearer ${authToken}`;
-      }
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        _subject: `${BRAND_NAME} Hardware Inquiry: ${activeOption.name}`,
+        formType: 'Workstation & Laptop Inquiry',
+        name: trimmedName,
+        email: trimmedEmail,
+        configuration: activeOption.name,
+        price: activePrice,
+        notes: trimmedNotes || 'None provided',
+      }),
+    });
 
-      await fetch('/api/inquiries', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          contactName: trimmedName,
-          contactEmail: trimmedEmail,
-          selectionName: activeOption.name,
-          priceDisplay: activePrice,
-          notes: trimmedNotes,
-        }),
-      }).catch(() => null);
-
-      setSubmitted(true);
-      if (authToken) {
-        onInquirySaved();
-      }
-    } catch {
-      setErrorMessage('Network error while submitting your request. Please try again.');
-    } finally {
+    if (!fsRes.ok) {
       setSubmitting(false);
+      const detail = fsRes.data?.errors?.[0]?.message || fsRes.error;
+      setErrorMessage(
+        detail || 'Could not deliver your inquiry. Please try again.'
+      );
+      setCanRetry(fsRes.isNetworkError);
+      return;
     }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    await safeFetchJson('/api/inquiries', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        contactName: trimmedName,
+        contactEmail: trimmedEmail,
+        selectionName: activeOption.name,
+        priceDisplay: activePrice,
+        notes: trimmedNotes,
+      }),
+    });
+
+    setSubmitting(false);
+    setSubmitted(true);
+    if (authToken) {
+      onInquirySaved();
+    }
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submitInquiry();
   };
 
   const handleClose = () => {
     setSubmitted(false);
     setErrorMessage('');
+    setCanRetry(false);
     onClose();
   };
 
@@ -171,7 +196,7 @@ export function GetStartedModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: EASE_SETTLE }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="get-started-title"
@@ -181,7 +206,7 @@ export function GetStartedModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={{ duration: 0.2, ease: EASE_SETTLE }}
-            className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A] shadow-2xl sm:p-8"
           >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -245,6 +270,18 @@ export function GetStartedModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+            {!isOnline && (
+              <div
+                role="status"
+                className="flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
+              >
+                <WifiOff className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                <span>
+                  You are currently offline. Turn on mobile data or Wi-Fi to submit this inquiry.
+                </span>
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="tier-select"
@@ -256,7 +293,7 @@ export function GetStartedModal({
                 id="tier-select"
                 value={selectedItemId}
                 onChange={(e) => onSelectItemId(e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
               >
                 <optgroup label="Workstations">
                   {PRICING_TIERS.map((tier) => (
@@ -322,7 +359,7 @@ export function GetStartedModal({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Jordan Ellis"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
               />
             </div>
 
@@ -340,7 +377,7 @@ export function GetStartedModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="jordan@engineering-lab.com"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
               />
             </div>
 
@@ -357,17 +394,29 @@ export function GetStartedModal({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="PCB CAD seats, FPGA synthesis targets, or networking speed requirements"
-                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
               />
             </div>
 
             {errorMessage && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
               >
-                <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                <span>{errorMessage}</span>
+                <div className="flex min-w-0 flex-1 items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                  <span>{errorMessage}</span>
+                </div>
+                {canRetry && (
+                  <button
+                    type="button"
+                    onClick={() => void submitInquiry()}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                )}
               </div>
             )}
 

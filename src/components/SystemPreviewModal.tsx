@@ -105,7 +105,7 @@ export function SystemPreviewModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: EASE_SETTLE }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/80 p-3 backdrop-blur-sm sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/80 p-2 backdrop-blur-sm sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-labelledby="system-preview-title"
@@ -116,28 +116,39 @@ export function SystemPreviewModal({
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={{ duration: 0.22, ease: EASE_SETTLE }}
             onClick={(event) => event.stopPropagation()}
-            className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-[#0F172A] shadow-2xl"
+            className="relative flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-[#0F172A] shadow-2xl"
           >
             {/* Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#F8FAFC] px-4 py-3 sm:px-6">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
-                  {COMPANY_LEGAL_NAME} · {activeSystem.category}
-                </p>
-                <h2
-                  id="system-preview-title"
-                  className="truncate text-lg font-bold text-[#081226] sm:text-xl"
+            <div className="flex flex-col gap-2.5 border-b border-slate-200 bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div className="flex items-start justify-between gap-3 min-w-0">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold tracking-wide text-[#2563EB]">
+                    {COMPANY_LEGAL_NAME} · {activeSystem.category}
+                  </p>
+                  <h2
+                    id="system-preview-title"
+                    className="truncate text-base font-bold text-[#081226] sm:text-xl"
+                  >
+                    {activeSystem.name}
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close system picture viewer"
+                  className="flex sm:hidden min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] cursor-pointer"
                 >
-                  {activeSystem.name}
-                </h2>
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center justify-between gap-2 sm:justify-end shrink-0">
                 {/* Zoom Controls including explicit 50% zoom */}
                 <div
                   role="group"
                   aria-label="Image zoom controls"
-                  className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5"
+                  className="inline-flex w-full justify-between sm:w-auto sm:justify-start items-center rounded-lg border border-slate-300 bg-white p-0.5"
                 >
                   <button
                     type="button"
@@ -145,7 +156,7 @@ export function SystemPreviewModal({
                     disabled={zoomPercent === 50}
                     aria-label="Zoom out"
                     title="Zoom out"
-                    className="flex h-8 w-8 items-center justify-center rounded-md text-[#334155] transition-colors hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                    className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-md text-[#334155] transition-colors hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                   >
                     <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -156,7 +167,7 @@ export function SystemPreviewModal({
                       type="button"
                       onClick={() => setZoomPercent(level)}
                       aria-pressed={zoomPercent === level}
-                      className={`min-h-[32px] rounded-md px-2 font-mono text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                      className={`min-h-[34px] sm:min-h-[32px] flex-1 sm:flex-none rounded-md px-2 font-mono text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
                         zoomPercent === level
                           ? 'bg-[#2563EB] text-white'
                           : 'text-[#334155] hover:bg-slate-100'
@@ -172,7 +183,7 @@ export function SystemPreviewModal({
                     disabled={zoomPercent === 200}
                     aria-label="Zoom in"
                     title="Zoom in"
-                    className="flex h-8 w-8 items-center justify-center rounded-md text-[#334155] transition-colors hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                    className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-md text-[#334155] transition-colors hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                   >
                     <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -182,7 +193,7 @@ export function SystemPreviewModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close system picture viewer"
-                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-300 bg-white text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] cursor-pointer"
+                  className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-300 bg-white text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] cursor-pointer"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>

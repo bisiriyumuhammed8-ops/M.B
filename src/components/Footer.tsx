@@ -116,15 +116,13 @@ export function Footer({
                 </button>
               </>
             )}
-            {isOwner && (
-              <button
-                type="button"
-                onClick={onOpenStoreManager}
-                className="py-1 font-medium text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
-              >
-                Manage Store
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onOpenStoreManager}
+              className="py-1 font-medium text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+            >
+              {isOwner ? 'Manage Store' : 'Store Owner'}
+            </button>
             <button
               type="button"
               onClick={onGetStarted}

@@ -43,6 +43,7 @@ import {
   type PricingTier,
   type SystemCatalogItem,
 } from './data/workstationData';
+import { safeFetchJson } from './utils/network';
 
 const INITIAL_PRICES: Record<string, string> = Object.fromEntries([
   ...PRICING_TIERS.map((tier) => [tier.id, tier.defaultPrice]),
@@ -118,14 +119,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/access-config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { requireVisitorLogin?: boolean } | null) => {
-        if (data && typeof data.requireVisitorLogin === 'boolean') {
-          setRequireVisitorLogin(data.requireVisitorLogin);
-        }
-      })
-      .catch(() => null);
+    void safeFetchJson<{ requireVisitorLogin?: boolean; error?: string }>(
+      '/api/access-config'
+    ).then((res) => {
+      if (res.ok && res.data && typeof res.data.requireVisitorLogin === 'boolean') {
+        setRequireVisitorLogin(res.data.requireVisitorLogin);
+      }
+    });
   }, []);
 
   const activeToken = authToken || adminToken;
@@ -133,77 +133,77 @@ export default function App() {
 
   useEffect(() => {
     if (!hasWebsiteAccess) return;
-    fetch('/api/catalog', {
+    void safeFetchJson<{
+      customPrices?: Record<string, string>;
+      customLaptops?: LaptopModel[];
+      error?: string;
+    }>('/api/catalog', {
       headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : undefined,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            customPrices?: Record<string, string>;
-            customLaptops?: LaptopModel[];
-          } | null
-        ) => {
-          if (!data) return;
-          const loadedLaptops = Array.isArray(data.customLaptops)
-            ? data.customLaptops
-            : [];
-          setCustomLaptops(loadedLaptops);
+    }).then((res) => {
+      if (!res.ok || !res.data) return;
+      const loadedLaptops = Array.isArray(res.data.customLaptops)
+        ? res.data.customLaptops
+        : [];
+      setCustomLaptops(loadedLaptops);
 
-          const customLaptopDefaults = Object.fromEntries(
-            loadedLaptops.map((item) => [item.id, item.defaultPrice])
-          );
-          const overrides =
-            data.customPrices && typeof data.customPrices === 'object'
-              ? data.customPrices
-              : {};
-          setPrices({
-            ...INITIAL_PRICES,
-            ...customLaptopDefaults,
-            ...overrides,
-          });
-        }
-      )
-      .catch(() => null);
+      const customLaptopDefaults = Object.fromEntries(
+        loadedLaptops.map((item) => [item.id, item.defaultPrice])
+      );
+      const overrides =
+        res.data.customPrices && typeof res.data.customPrices === 'object'
+          ? res.data.customPrices
+          : {};
+      setPrices({
+        ...INITIAL_PRICES,
+        ...customLaptopDefaults,
+        ...overrides,
+      });
+    });
   }, [hasWebsiteAccess, activeToken]);
 
   const fetchAccountRecords = useCallback(async (token: string) => {
     setLoadingRecords(true);
     try {
       const [inqRes, trainRes, delivRes] = await Promise.all([
-        fetch('/api/inquiries', {
+        safeFetchJson<{ inquiries?: SavedInquiry[]; error?: string }>(
+          '/api/inquiries',
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        ),
+        safeFetchJson<{
+          registrations?: SavedTrainingRegistration[];
+          error?: string;
+        }>('/api/training-registrations', {
           headers: { Authorization: `Bearer ${token}` },
         }),
-        fetch('/api/training-registrations', {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-        fetch('/api/delivery-requests', {
+        safeFetchJson<{
+          deliveryRequests?: SavedDeliveryRequest[];
+          error?: string;
+        }>('/api/delivery-requests', {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
 
-      if (inqRes.ok) {
-        const data = (await inqRes.json()) as { inquiries?: SavedInquiry[] };
-        setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
+      if (inqRes.ok && inqRes.data) {
+        setInquiries(
+          Array.isArray(inqRes.data.inquiries) ? inqRes.data.inquiries : []
+        );
       }
-      if (trainRes.ok) {
-        const data = (await trainRes.json()) as {
-          registrations?: SavedTrainingRegistration[];
-        };
+      if (trainRes.ok && trainRes.data) {
         setTrainingRegistrations(
-          Array.isArray(data.registrations) ? data.registrations : []
+          Array.isArray(trainRes.data.registrations)
+            ? trainRes.data.registrations
+            : []
         );
       }
-      if (delivRes.ok) {
-        const data = (await delivRes.json()) as {
-          deliveryRequests?: SavedDeliveryRequest[];
-        };
+      if (delivRes.ok && delivRes.data) {
         setDeliveryRequests(
-          Array.isArray(data.deliveryRequests) ? data.deliveryRequests : []
+          Array.isArray(delivRes.data.deliveryRequests)
+            ? delivRes.data.deliveryRequests
+            : []
         );
       }
-    } catch {
-      // Ignore transient load failures cleanly
     } finally {
       setLoadingRecords(false);
     }
@@ -256,25 +256,21 @@ export default function App() {
       openStoreManager('prices');
       return;
     }
-    try {
-      const res = await fetch('/api/admin/prices/reset', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
+    const res = await safeFetchJson('/api/admin/prices/reset', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    if (res.ok) {
+      const customLaptopDefaults = Object.fromEntries(
+        customLaptops.map((item) => [item.id, item.defaultPrice])
+      );
+      setPrices({
+        ...INITIAL_PRICES,
+        ...customLaptopDefaults,
       });
-      if (res.ok) {
-        const customLaptopDefaults = Object.fromEntries(
-          customLaptops.map((item) => [item.id, item.defaultPrice])
-        );
-        setPrices({
-          ...INITIAL_PRICES,
-          ...customLaptopDefaults,
-        });
-      } else if (res.status === 401) {
-        setAdminToken(null);
-        openStoreManager('prices');
-      }
-    } catch {
-      // Ignore transient network errors
+    } else if (res.status === 401) {
+      setAdminToken(null);
+      openStoreManager('prices');
     }
   };
 
@@ -330,13 +326,13 @@ export default function App() {
         <>
           {/* Top Address Strip */}
           <div className="border-b border-[#1E3A6E] bg-[#081226] text-white">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2 text-xs sm:px-6 lg:px-8">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2 text-xs sm:px-6 lg:px-8">
               <a
                 href="#location"
-                className="inline-flex items-center gap-2 font-medium text-[#E2E8F0] transition-colors hover:text-white"
+                className="inline-flex min-w-0 items-center gap-2 font-medium text-[#E2E8F0] transition-colors hover:text-white"
               >
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
-                <span>{COMPANY_ADDRESS}</span>
+                <span className="min-w-0 break-words">{COMPANY_ADDRESS}</span>
               </a>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CBD5E1]">
                 <a

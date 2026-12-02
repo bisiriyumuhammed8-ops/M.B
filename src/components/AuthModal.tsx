@@ -4,7 +4,9 @@ import {
   Eye,
   EyeOff,
   LogOut,
+  RefreshCw,
   UserCheck,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -16,6 +18,7 @@ import {
   type LanguageCode,
 } from '../data/localeData';
 import { BRAND_NAME, COMPANY_LEGAL_NAME } from '../data/workstationData';
+import { safeFetchJson } from '../utils/network';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
 
@@ -97,8 +100,12 @@ export function AuthModal({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [canRetry, setCanRetry] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   const t = getAuthStrings(language);
   const activeCountry =
@@ -113,9 +120,25 @@ export function AuthModal({
   };
 
   useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCanRetry(false);
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
       setError('');
+      setCanRetry(false);
       setStatusNotice('');
     }
   }, [isOpen, initialMode]);
@@ -134,12 +157,13 @@ export function AuthModal({
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
     setError('');
+    setCanRetry(false);
     setStatusNotice('');
   };
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitAuthRequest = async () => {
     setError('');
+    setCanRetry(false);
     setStatusNotice('');
 
     const trimmedName = name.trim();
@@ -194,57 +218,57 @@ export function AuthModal({
     }
 
     setSubmitting(true);
-    try {
-      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-      const payload =
-        mode === 'login'
-          ? {
-              identifier: trimmedIdentifier,
-              country: countryName,
-              countryCode,
-              language,
-              password,
-            }
-          : {
-              name: trimmedName,
-              email: trimmedEmail,
-              phone: trimmedPhone,
-              country: countryName,
-              countryCode,
-              language,
-              password,
-            };
+    const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+    const payload =
+      mode === 'login'
+        ? {
+            identifier: trimmedIdentifier,
+            country: countryName,
+            countryCode,
+            language,
+            password,
+          }
+        : {
+            name: trimmedName,
+            email: trimmedEmail,
+            phone: trimmedPhone,
+            country: countryName,
+            countryCode,
+            language,
+            password,
+          };
 
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+    const res = await safeFetchJson<{
+      token?: string;
+      user?: AuthUser;
+      error?: string;
+    }>(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
 
-      const data = (await response.json()) as {
-        token?: string;
-        user?: AuthUser;
-        error?: string;
-      };
+    setSubmitting(false);
 
-      if (!response.ok || !data.token || !data.user) {
-        setError(data.error || 'Unable to sign in. Please verify your details.');
-        return;
-      }
-
-      setPassword('');
-      setConfirmPassword('');
-      setStatusNotice(
-        mode === 'register'
-          ? 'Your account has been created and you are now signed in.'
-          : 'You are now signed in to your account.'
-      );
-      onAuthenticated(data.token, data.user);
-    } catch {
-      setError('Network error while connecting to the server. Please try again.');
-    } finally {
-      setSubmitting(false);
+    if (!res.ok || !res.data?.token || !res.data?.user) {
+      setError(res.error || 'Unable to sign in. Please verify your details.');
+      setCanRetry(res.isNetworkError);
+      return;
     }
+
+    setPassword('');
+    setConfirmPassword('');
+    setStatusNotice(
+      mode === 'register'
+        ? 'Your account has been created and you are now signed in.'
+        : 'You are now signed in to your account.'
+    );
+    onAuthenticated(res.data.token, res.data.user);
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submitAuthRequest();
   };
 
   return (
@@ -256,17 +280,18 @@ export function AuthModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: EASE_SETTLE }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="auth-modal-title"
         >
           <motion.div
+            dir={language === 'ar' ? 'rtl' : 'ltr'}
             initial={{ opacity: 0, y: 10, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={{ duration: 0.2, ease: EASE_SETTLE }}
-            className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A] shadow-2xl sm:p-8"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -453,7 +478,19 @@ export function AuthModal({
                 </div>
               </div>
             ) : (
-              <div className="mt-6">
+              <div className="mt-5 sm:mt-6">
+                {!isOnline && (
+                  <div
+                    role="status"
+                    className="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
+                  >
+                    <WifiOff className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                    <span>
+                      You are currently offline. Reconnect to mobile data or Wi-Fi to continue.
+                    </span>
+                  </div>
+                )}
+
                 <div className="mb-4 grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:grid-cols-2">
                   <div>
                     <label
@@ -466,7 +503,7 @@ export function AuthModal({
                       id="auth-modal-country"
                       value={countryName}
                       onChange={(e) => handleCountryChange(e.target.value)}
-                      className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none"
+                      className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none"
                     >
                       {COUNTRIES.map((c) => (
                         <option key={`modal-country-${c.code}-${c.name}`} value={c.name}>
@@ -487,7 +524,7 @@ export function AuthModal({
                       id="auth-modal-language"
                       value={language}
                       onChange={(e) => onLanguageChange(e.target.value as LanguageCode)}
-                      className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none"
+                      className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none"
                     >
                       {LANGUAGES.map((lang) => (
                         <option key={`modal-lang-${lang.code}`} value={lang.code}>
@@ -537,7 +574,7 @@ export function AuthModal({
                           aria-label={t.countryNumberLabel}
                           value={countryCode}
                           onChange={(e) => setCountryCode(e.target.value)}
-                          className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-2.5 py-2 text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none sm:w-32 shrink-0"
+                          className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-2.5 py-2 text-base sm:text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none sm:w-32 shrink-0"
                         >
                           {COUNTRIES.map((c) => (
                             <option key={`modal-dial-in-${c.code}-${c.name}`} value={c.dialCode}>
@@ -553,7 +590,7 @@ export function AuthModal({
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
                           placeholder={`name@example.com or ${activeCountry.examplePhone}`}
-                          className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
                     </div>
@@ -574,7 +611,7 @@ export function AuthModal({
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="Amina Bello"
-                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
 
@@ -592,7 +629,7 @@ export function AuthModal({
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="name@example.com"
-                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
 
@@ -608,7 +645,7 @@ export function AuthModal({
                             aria-label={t.countryNumberLabel}
                             value={countryCode}
                             onChange={(e) => setCountryCode(e.target.value)}
-                            className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-2.5 py-2 text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none sm:w-32 shrink-0"
+                            className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-2.5 py-2 text-base sm:text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none sm:w-32 shrink-0"
                           >
                             {COUNTRIES.map((c) => (
                               <option key={`modal-dial-reg-${c.code}-${c.name}`} value={c.dialCode}>
@@ -623,7 +660,7 @@ export function AuthModal({
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
                             placeholder={activeCountry.examplePhone}
-                            className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                            className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                           />
                         </div>
                       </div>
@@ -648,7 +685,7 @@ export function AuthModal({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder={t.passwordHint}
-                        className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                       <button
                         type="button"
@@ -681,7 +718,7 @@ export function AuthModal({
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder={t.confirmPasswordLabel}
-                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                     </div>
                   )}
@@ -689,13 +726,25 @@ export function AuthModal({
                   {error && (
                     <div
                       role="alert"
-                      className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
                     >
-                      <AlertCircle
-                        className="h-4 w-4 shrink-0 text-[#E04F00]"
-                        aria-hidden="true"
-                      />
-                      <span>{error}</span>
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <AlertCircle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]"
+                          aria-hidden="true"
+                        />
+                        <span>{error}</span>
+                      </div>
+                      {canRetry && (
+                        <button
+                          type="button"
+                          onClick={() => void submitAuthRequest()}
+                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                        >
+                          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                          <span>Retry</span>
+                        </button>
+                      )}
                     </div>
                   )}
 

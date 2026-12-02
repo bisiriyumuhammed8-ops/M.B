@@ -94,7 +94,7 @@ export function WhatsAppSection({
                       value={whatsappNumber}
                       onChange={(e) => onUpdateWhatsAppNumber(e.target.value)}
                       placeholder="07078187296"
-                      className="min-h-[44px] w-full rounded-lg border border-[#2563EB] bg-white px-3.5 py-2 font-mono text-sm text-[#081226] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                      className="min-h-[44px] w-full rounded-lg border border-[#2563EB] bg-white px-3.5 py-2 font-mono text-base sm:text-sm text-[#081226] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     <p className="mt-1.5 text-xs text-[#64748B]">
                       Include your country code (for example: +234 or +1) so WhatsApp links connect directly.
@@ -140,7 +140,7 @@ export function WhatsAppSection({
                     rows={3}
                     value={customMessage}
                     onChange={(e) => setCustomMessage(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   />
                 </div>
 

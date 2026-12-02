@@ -6,9 +6,11 @@ import {
   ImagePlus,
   Lock,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Trash2,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -19,6 +21,7 @@ import {
   TRAINING_PROGRAMS,
   type LaptopModel,
 } from '../data/workstationData';
+import { safeFetchJson } from '../utils/network';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
 
@@ -61,13 +64,18 @@ export function StoreManagerModal({
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authCanRetry, setAuthCanRetry] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   // Price editing draft state
   const [draftPrices, setDraftPrices] = useState<Record<string, string>>({});
   const [savingPrices, setSavingPrices] = useState(false);
   const [priceNotice, setPriceNotice] = useState('');
   const [priceError, setPriceError] = useState('');
+  const [priceCanRetry, setPriceCanRetry] = useState(false);
 
   // Add new laptop state
   const [laptopName, setLaptopName] = useState('');
@@ -83,7 +91,9 @@ export function StoreManagerModal({
   const [addingLaptop, setAddingLaptop] = useState(false);
   const [laptopNotice, setLaptopNotice] = useState('');
   const [laptopError, setLaptopError] = useState('');
+  const [laptopCanRetry, setLaptopCanRetry] = useState(false);
   const [togglingGate, setTogglingGate] = useState(false);
+  const [gateError, setGateError] = useState('');
 
   // Change owner passcode state
   const [showPasscodeForm, setShowPasscodeForm] = useState(false);
@@ -94,22 +104,46 @@ export function StoreManagerModal({
   const [passcodeError, setPasscodeError] = useState('');
 
   useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setAuthCanRetry(false);
+      setPriceCanRetry(false);
+      setLaptopCanRetry(false);
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isOpen) return;
     setActiveTab(initialTab);
     setDraftPrices(prices);
     setPriceNotice('');
     setPriceError('');
+    setPriceCanRetry(false);
     setLaptopNotice('');
     setLaptopError('');
+    setLaptopCanRetry(false);
     setAuthError('');
+    setAuthCanRetry(false);
+    setGateError('');
 
     if (!adminToken) {
-      fetch('/api/admin/status')
-        .then((res) => res.json())
-        .then((data: { configured?: boolean }) => {
-          setAdminConfigured(Boolean(data.configured));
-        })
-        .catch(() => setAdminConfigured(true));
+      void safeFetchJson<{ configured?: boolean; error?: string }>(
+        '/api/admin/status'
+      ).then((res) => {
+        if (res.ok && res.data) {
+          setAdminConfigured(Boolean(res.data.configured));
+        } else {
+          setAdminConfigured(true);
+        }
+      });
     }
   }, [isOpen, initialTab, prices, adminToken]);
 
@@ -124,9 +158,9 @@ export function StoreManagerModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleAuthSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitAdminAuth = async () => {
     setAuthError('');
+    setAuthCanRetry(false);
     const clean = passcode.trim();
 
     if (adminConfigured === false) {
@@ -144,88 +178,91 @@ export function StoreManagerModal({
     }
 
     setAuthBusy(true);
-    try {
-      const endpoint =
-        adminConfigured === false ? '/api/admin/claim' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: clean }),
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setAuthError(data.error || 'Could not unlock store manager.');
-        return;
-      }
-      setPasscode('');
-      setConfirmPasscode('');
-      setAdminConfigured(true);
-      onAdminAuthenticated(data.token);
-    } catch {
-      setAuthError('Network error while checking passcode.');
-    } finally {
-      setAuthBusy(false);
+    const endpoint =
+      adminConfigured === false ? '/api/admin/claim' : '/api/admin/login';
+    const res = await safeFetchJson<{ token?: string; error?: string }>(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: clean }),
+    });
+    setAuthBusy(false);
+
+    if (!res.ok || !res.data?.token) {
+      setAuthError(res.error || 'Could not unlock store manager.');
+      setAuthCanRetry(res.isNetworkError);
+      return;
     }
+
+    setPasscode('');
+    setConfirmPasscode('');
+    setAdminConfigured(true);
+    onAdminAuthenticated(res.data.token);
   };
 
-  const handleSaveAllPrices = async (event: FormEvent) => {
+  const handleAuthSubmit = (event: FormEvent) => {
     event.preventDefault();
+    void submitAdminAuth();
+  };
+
+  const saveAllPrices = async () => {
     if (!adminToken) return;
 
     setPriceError('');
+    setPriceCanRetry(false);
     setPriceNotice('');
     setSavingPrices(true);
-    try {
-      const res = await fetch('/api/admin/prices', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({ prices: draftPrices }),
-      });
-      const data = (await res.json()) as {
-        customPrices?: Record<string, string>;
-        error?: string;
-      };
-      if (!res.ok) {
-        if (res.status === 401) onAdminLogout();
-        setPriceError(data.error || 'Could not save prices.');
-        return;
-      }
-      onPricesUpdated(draftPrices);
-      setPriceNotice('All updated prices are now live on the website.');
-    } catch {
-      setPriceError('Network error while saving prices.');
-    } finally {
-      setSavingPrices(false);
+    const res = await safeFetchJson<{
+      customPrices?: Record<string, string>;
+      error?: string;
+    }>('/api/admin/prices', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ prices: draftPrices }),
+    });
+    setSavingPrices(false);
+
+    if (!res.ok) {
+      if (res.status === 401) onAdminLogout();
+      setPriceError(res.error || 'Could not save prices.');
+      setPriceCanRetry(res.isNetworkError);
+      return;
     }
+
+    onPricesUpdated(draftPrices);
+    setPriceNotice('All updated prices are now live on the website.');
+  };
+
+  const handleSaveAllPrices = (event: FormEvent) => {
+    event.preventDefault();
+    void saveAllPrices();
   };
 
   const handleResetAllPrices = async () => {
     if (!adminToken) return;
     setPriceError('');
+    setPriceCanRetry(false);
     setPriceNotice('');
     setSavingPrices(true);
-    try {
-      const res = await fetch('/api/admin/prices/reset', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-        },
-      });
-      if (!res.ok) {
-        if (res.status === 401) onAdminLogout();
-        setPriceError('Could not reset prices.');
-        return;
-      }
-      onPricesReset();
-      setPriceNotice('Default prices restored.');
-    } catch {
-      setPriceError('Network error while resetting prices.');
-    } finally {
-      setSavingPrices(false);
+    const res = await safeFetchJson('/api/admin/prices/reset', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+    setSavingPrices(false);
+
+    if (!res.ok) {
+      if (res.status === 401) onAdminLogout();
+      setPriceError(res.error || 'Could not reset prices.');
+      setPriceCanRetry(res.isNetworkError);
+      return;
     }
+
+    onPricesReset();
+    setPriceNotice('Default prices restored.');
   };
 
   const handlePhotoFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -233,6 +270,7 @@ export function StoreManagerModal({
     if (!file || !adminToken) return;
 
     setLaptopError('');
+    setLaptopCanRetry(false);
     setLaptopNotice('');
 
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
@@ -253,39 +291,44 @@ export function StoreManagerModal({
         reader.readAsDataURL(file);
       });
 
-      const res = await fetch('/api/admin/uploads', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
+      const res = await safeFetchJson<{ imageUrl?: string; error?: string }>(
+        '/api/admin/uploads',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            fileName: file.name,
+            mimeType: file.type,
+            dataBase64: base64,
+          }),
         },
-        body: JSON.stringify({
-          fileName: file.name,
-          mimeType: file.type,
-          dataBase64: base64,
-        }),
-      });
-      const data = (await res.json()) as { imageUrl?: string; error?: string };
-      if (!res.ok || !data.imageUrl) {
+        30000
+      );
+
+      if (!res.ok || !res.data?.imageUrl) {
         if (res.status === 401) onAdminLogout();
-        setLaptopError(data.error || 'Photo upload failed.');
+        setLaptopError(res.error || 'Photo upload failed. Please try again.');
         return;
       }
-      setImageUrl(data.imageUrl);
+
+      setImageUrl(res.data.imageUrl);
       setLaptopNotice('Laptop photo uploaded and ready.');
     } catch {
-      setLaptopError('Could not upload image file.');
+      setLaptopError('Could not read the selected image file.');
     } finally {
       setUploadingPhoto(false);
       event.target.value = '';
     }
   };
 
-  const handleAddLaptop = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitNewLaptop = async () => {
     if (!adminToken) return;
 
     setLaptopError('');
+    setLaptopCanRetry(false);
     setLaptopNotice('');
 
     const cleanName = laptopName.trim();
@@ -317,8 +360,9 @@ export function StoreManagerModal({
     }
 
     setAddingLaptop(true);
-    try {
-      const res = await fetch('/api/admin/laptops', {
+    const res = await safeFetchJson<{ laptop?: LaptopModel; error?: string }>(
+      '/api/admin/laptops',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -333,72 +377,72 @@ export function StoreManagerModal({
           specs,
           isNewArrival,
         }),
-      });
-      const data = (await res.json()) as { laptop?: LaptopModel; error?: string };
-      if (!res.ok || !data.laptop) {
-        if (res.status === 401) onAdminLogout();
-        setLaptopError(data.error || 'Could not add laptop.');
-        return;
       }
+    );
+    setAddingLaptop(false);
 
-      onLaptopAdded(data.laptop);
-      setLaptopName('');
-      setLaptopPrice('₦');
-      setLaptopSummary('');
-      setSpec1('');
-      setSpec2('');
-      setSpec3('');
-      setImageUrl('');
-      setLaptopNotice(`${data.laptop.name} is now live on the website!`);
-    } catch {
-      setLaptopError('Network error while adding laptop.');
-    } finally {
-      setAddingLaptop(false);
+    if (!res.ok || !res.data?.laptop) {
+      if (res.status === 401) onAdminLogout();
+      setLaptopError(res.error || 'Could not add laptop.');
+      setLaptopCanRetry(res.isNetworkError);
+      return;
     }
+
+    onLaptopAdded(res.data.laptop);
+    setLaptopName('');
+    setLaptopPrice('₦');
+    setLaptopSummary('');
+    setSpec1('');
+    setSpec2('');
+    setSpec3('');
+    setImageUrl('');
+    setLaptopNotice(`${res.data.laptop.name} is now live on the website!`);
+  };
+
+  const handleAddLaptop = (event: FormEvent) => {
+    event.preventDefault();
+    void submitNewLaptop();
   };
 
   const handleDeleteCustomLaptop = async (id: string) => {
     if (!adminToken) return;
-    try {
-      const res = await fetch(`/api/admin/laptops/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.ok) {
-        onLaptopDeleted(id);
-      } else if (res.status === 401) {
-        onAdminLogout();
-      }
-    } catch {
-      // Ignore transient delete error
+    setLaptopError('');
+    setLaptopCanRetry(false);
+    const res = await safeFetchJson(`/api/admin/laptops/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    if (res.ok) {
+      onLaptopDeleted(id);
+    } else {
+      if (res.status === 401) onAdminLogout();
+      setLaptopError(res.error || 'Could not remove laptop listing.');
     }
   };
 
   const handleToggleVisitorGate = async () => {
     if (!adminToken || togglingGate) return;
+    setGateError('');
     setTogglingGate(true);
-    try {
-      const nextValue = !requireVisitorLogin;
-      const res = await fetch('/api/admin/access-config', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({ requireVisitorLogin: nextValue }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { requireVisitorLogin?: boolean };
-        if (typeof data.requireVisitorLogin === 'boolean') {
-          onVisitorGateUpdated(data.requireVisitorLogin);
-        }
-      } else if (res.status === 401) {
-        onAdminLogout();
-      }
-    } catch {
-      // Ignore transient toggle errors
-    } finally {
-      setTogglingGate(false);
+    const nextValue = !requireVisitorLogin;
+    const res = await safeFetchJson<{
+      requireVisitorLogin?: boolean;
+      error?: string;
+    }>('/api/admin/access-config', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ requireVisitorLogin: nextValue }),
+    });
+    setTogglingGate(false);
+
+    if (res.ok && res.data && typeof res.data.requireVisitorLogin === 'boolean') {
+      onVisitorGateUpdated(res.data.requireVisitorLogin);
+    } else {
+      if (res.status === 401) onAdminLogout();
+      setGateError(res.error || 'Could not update visitor login gate setting.');
     }
   };
 
@@ -419,32 +463,30 @@ export function StoreManagerModal({
     }
 
     setSavingPasscode(true);
-    try {
-      const res = await fetch('/api/admin/passcode', {
+    const res = await safeFetchJson<{ token?: string; error?: string }>(
+      '/api/admin/passcode',
+      {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${adminToken}`,
         },
         body: JSON.stringify({ newPasscode: cleanNew }),
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok) {
-        if (res.status === 401) onAdminLogout();
-        setPasscodeError(data.error || 'Could not update passcode.');
-        return;
       }
-      if (data.token) {
-        onAdminAuthenticated(data.token);
-      }
-      setNewOwnerPasscode('');
-      setConfirmNewOwnerPasscode('');
-      setPasscodeNotice('Owner passcode updated successfully.');
-    } catch {
-      setPasscodeError('Network error while updating owner passcode.');
-    } finally {
-      setSavingPasscode(false);
+    );
+    setSavingPasscode(false);
+
+    if (!res.ok) {
+      if (res.status === 401) onAdminLogout();
+      setPasscodeError(res.error || 'Could not update passcode.');
+      return;
     }
+    if (res.data?.token) {
+      onAdminAuthenticated(res.data.token);
+    }
+    setNewOwnerPasscode('');
+    setConfirmNewOwnerPasscode('');
+    setPasscodeNotice('Owner passcode updated successfully.');
   };
 
   const customLaptops = laptops.filter((item) => item.isCustom);
@@ -458,7 +500,7 @@ export function StoreManagerModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: EASE_SETTLE }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/75 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="store-manager-title"
@@ -468,7 +510,7 @@ export function StoreManagerModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={{ duration: 0.22, ease: EASE_SETTLE }}
-            className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A] shadow-2xl sm:p-8"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
@@ -504,6 +546,18 @@ export function StoreManagerModal({
               </button>
             </div>
 
+            {!isOnline && (
+              <div
+                role="status"
+                className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
+              >
+                <WifiOff className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                <span>
+                  You are currently offline. Reconnect to mobile data or Wi-Fi to save changes.
+                </span>
+              </div>
+            )}
+
             {!adminToken ? (
               <form onSubmit={handleAuthSubmit} noValidate className="mt-6 space-y-4">
                 <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 text-xs sm:text-sm text-[#475569]">
@@ -530,7 +584,7 @@ export function StoreManagerModal({
                       value={passcode}
                       onChange={(e) => setPasscode(e.target.value)}
                       placeholder="At least 6 characters"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                     <button
                       type="button"
@@ -562,7 +616,7 @@ export function StoreManagerModal({
                       value={confirmPasscode}
                       onChange={(e) => setConfirmPasscode(e.target.value)}
                       placeholder="Re-enter your owner passcode"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
                 )}
@@ -570,10 +624,22 @@ export function StoreManagerModal({
                 {authError && (
                   <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
                   >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                    <span>{authError}</span>
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                      <span>{authError}</span>
+                    </div>
+                    {authCanRetry && (
+                      <button
+                        type="button"
+                        onClick={() => void submitAdminAuth()}
+                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>Retry</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -609,7 +675,7 @@ export function StoreManagerModal({
                         type="button"
                         disabled={togglingGate}
                         onClick={handleToggleVisitorGate}
-                        className={`inline-flex min-h-[38px] items-center justify-center rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`inline-flex min-h-[40px] items-center justify-center rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           requireVisitorLogin
                             ? 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
                             : 'border border-slate-300 bg-white text-[#334155] hover:border-[#2563EB]'
@@ -628,12 +694,18 @@ export function StoreManagerModal({
                           setPasscodeError('');
                           setPasscodeNotice('');
                         }}
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
                       >
                         {showPasscodeForm ? 'Hide Passcode' : 'Change Passcode'}
                       </button>
                     </div>
                   </div>
+
+                  {gateError && (
+                    <p role="alert" className="text-xs font-medium text-[#E04F00]">
+                      {gateError}
+                    </p>
+                  )}
 
                   {showPasscodeForm && (
                     <form
@@ -648,7 +720,7 @@ export function StoreManagerModal({
                           onChange={(e) => setNewOwnerPasscode(e.target.value)}
                           placeholder="New passcode (6+ characters)"
                           aria-label="New owner passcode"
-                          className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                         <input
                           type="password"
@@ -657,7 +729,7 @@ export function StoreManagerModal({
                           onChange={(e) => setConfirmNewOwnerPasscode(e.target.value)}
                           placeholder="Confirm new passcode"
                           aria-label="Confirm new owner passcode"
-                          className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                       </div>
                       {passcodeError && (
@@ -669,7 +741,7 @@ export function StoreManagerModal({
                       <button
                         type="submit"
                         disabled={savingPasscode}
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#081226] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1E3A6E] disabled:opacity-60 cursor-pointer"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#081226] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1E3A6E] disabled:opacity-60 cursor-pointer"
                       >
                         {savingPasscode ? 'Updating...' : 'Save New Owner Passcode'}
                       </button>
@@ -731,7 +803,7 @@ export function StoreManagerModal({
                                   [laptop.id]: e.target.value,
                                 }))
                               }
-                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                              className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-base sm:text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
                             />
                           </div>
                         ))}
@@ -764,7 +836,7 @@ export function StoreManagerModal({
                                   [tier.id]: e.target.value,
                                 }))
                               }
-                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                              className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-base sm:text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
                             />
                           </div>
                         ))}
@@ -797,7 +869,7 @@ export function StoreManagerModal({
                                   [program.id]: e.target.value,
                                 }))
                               }
-                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                              className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-base sm:text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
                             />
                           </div>
                         ))}
@@ -807,10 +879,22 @@ export function StoreManagerModal({
                     {priceError && (
                       <div
                         role="alert"
-                        className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
                       >
-                        <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                        <span>{priceError}</span>
+                        <div className="flex min-w-0 flex-1 items-start gap-2">
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                          <span>{priceError}</span>
+                        </div>
+                        {priceCanRetry && (
+                          <button
+                            type="button"
+                            onClick={() => void saveAllPrices()}
+                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                          >
+                            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                            <span>Retry</span>
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -886,7 +970,7 @@ export function StoreManagerModal({
                               value={imageUrl}
                               onChange={(e) => setImageUrl(e.target.value)}
                               placeholder="Or paste https:// image link"
-                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
+                              className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                             />
                           </div>
                         </div>
@@ -907,7 +991,7 @@ export function StoreManagerModal({
                             value={laptopName}
                             onChange={(e) => setLaptopName(e.target.value)}
                             placeholder="e.g. HP EliteBook 840 G11"
-                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
 
@@ -925,7 +1009,7 @@ export function StoreManagerModal({
                             value={laptopPrice}
                             onChange={(e) => setLaptopPrice(e.target.value)}
                             placeholder="₦580,000"
-                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#0F172A] tabular-nums focus:border-[#2563EB] focus:outline-none"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm font-bold text-[#0F172A] tabular-nums focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
                       </div>
@@ -945,11 +1029,11 @@ export function StoreManagerModal({
                             value={laptopCategory}
                             onChange={(e) => setLaptopCategory(e.target.value)}
                             placeholder="e.g. HP Business Laptop"
-                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
 
-                        <label className="flex items-center gap-2.5 pt-6 text-xs font-semibold text-[#081226] cursor-pointer">
+                        <label className="flex items-center gap-2.5 sm:pt-6 text-xs font-semibold text-[#081226] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={isNewArrival}
@@ -974,7 +1058,7 @@ export function StoreManagerModal({
                           value={laptopSummary}
                           onChange={(e) => setLaptopSummary(e.target.value)}
                           placeholder="Brand new sealed laptop ready for engineering, office work, and coding."
-                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                       </div>
 
@@ -987,31 +1071,43 @@ export function StoreManagerModal({
                           value={spec1}
                           onChange={(e) => setSpec1(e.target.value)}
                           placeholder='e.g. 14" FHD+ anti-glare display, Intel Core Ultra 7'
-                          className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                         <input
                           type="text"
                           value={spec2}
                           onChange={(e) => setSpec2(e.target.value)}
                           placeholder="e.g. 16GB DDR5 RAM & 1TB NVMe SSD"
-                          className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                         <input
                           type="text"
                           value={spec3}
                           onChange={(e) => setSpec3(e.target.value)}
                           placeholder="e.g. Brand new in box with 1-year warranty"
-                          className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                       </div>
 
                       {laptopError && (
                         <div
                           role="alert"
-                          className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
                         >
-                          <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                          <span>{laptopError}</span>
+                          <div className="flex min-w-0 flex-1 items-start gap-2">
+                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                            <span>{laptopError}</span>
+                          </div>
+                          {laptopCanRetry && (
+                            <button
+                              type="button"
+                              onClick={() => void submitNewLaptop()}
+                              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                            >
+                              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                              <span>Retry</span>
+                            </button>
+                          )}
                         </div>
                       )}
 

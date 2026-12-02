@@ -4,8 +4,10 @@ import {
   Eye,
   MapPin,
   PackageCheck,
+  RefreshCw,
   ShieldCheck,
   Truck,
+  WifiOff,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -20,6 +22,7 @@ import {
   PRICING_TIERS,
   type LaptopModel,
 } from '../data/workstationData';
+import { safeFetchJson } from '../utils/network';
 import type { AuthUser } from './AuthModal';
 import { EASE_SETTLE, RevealBlock } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -75,6 +78,7 @@ export function DeliveryRequestSection({
   const [preferredWindow, setPreferredWindow] = useState(DELIVERY_TIME_WINDOWS[0]);
   const [notes, setNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [canRetry, setCanRetry] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState<{
     recipientName: string;
@@ -85,6 +89,24 @@ export function DeliveryRequestSection({
     deliveryAddress: string;
     preferredWindow: string;
   } | null>(null);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCanRetry(false);
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (authUser) {
@@ -119,9 +141,9 @@ export function DeliveryRequestSection({
     }
   };
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitDeliveryRequest = async () => {
     setErrorMessage('');
+    setCanRetry(false);
 
     const cleanName = recipientName.trim();
     const cleanPhone = recipientPhone.trim();
@@ -160,83 +182,86 @@ export function DeliveryRequestSection({
       : 'Quote on confirmation';
 
     setSubmitting(true);
-    try {
-      const formspreeResponse = await fetch(FORMSPREE_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          _subject: `${BRAND_NAME} Delivery Request: ${itemName} (${activeZone.label})`,
-          formType: 'Hardware & Laptop Delivery Request',
-          recipientName: cleanName,
-          email: cleanEmail,
-          recipientPhone: cleanPhone,
-          itemName,
-          itemPrice,
-          quantity: parsedQty,
-          deliveryZone: activeZone.label,
-          deliveryFee: activeZone.fee,
-          deliveryAddress: cleanAddress,
-          preferredWindow,
-          notes: cleanNotes || 'None provided',
-        }),
-      });
-
-      if (!formspreeResponse.ok) {
-        const fsData = (await formspreeResponse.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setErrorMessage(
-          fsData.error || 'Could not submit delivery request. Please try again.'
-        );
-        return;
-      }
-
-      const headers: Record<string, string> = {
+    const fsRes = await safeFetchJson<{
+      error?: string;
+      errors?: Array<{ message?: string }>;
+    }>(FORMSPREE_ENDPOINT, {
+      method: 'POST',
+      headers: {
         'Content-Type': 'application/json',
-      };
-      if (authToken) {
-        headers.Authorization = `Bearer ${authToken}`;
-      }
-
-      await fetch('/api/delivery-requests', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          recipientName: cleanName,
-          recipientEmail: cleanEmail,
-          recipientPhone: cleanPhone,
-          itemName,
-          quantity: parsedQty,
-          deliveryZone: activeZone.label,
-          deliveryFee: activeZone.fee,
-          deliveryAddress: cleanAddress,
-          preferredWindow,
-          notes: cleanNotes,
-        }),
-      }).catch(() => null);
-
-      setSubmittedRequest({
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        _subject: `${BRAND_NAME} Delivery Request: ${itemName} (${activeZone.label})`,
+        formType: 'Hardware & Laptop Delivery Request',
         recipientName: cleanName,
+        email: cleanEmail,
+        recipientPhone: cleanPhone,
         itemName,
+        itemPrice,
         quantity: parsedQty,
-        zoneLabel: activeZone.label,
-        fee: activeZone.fee,
+        deliveryZone: activeZone.label,
+        deliveryFee: activeZone.fee,
         deliveryAddress: cleanAddress,
         preferredWindow,
-      });
-      setNotes('');
+        notes: cleanNotes || 'None provided',
+      }),
+    });
 
-      if (authToken) {
-        onDeliverySaved();
-      }
-    } catch {
-      setErrorMessage('Network error while sending delivery request. Please try again.');
-    } finally {
+    if (!fsRes.ok) {
       setSubmitting(false);
+      const detail = fsRes.data?.errors?.[0]?.message || fsRes.error;
+      setErrorMessage(
+        detail || 'Could not submit delivery request. Please try again.'
+      );
+      setCanRetry(fsRes.isNetworkError);
+      return;
     }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    await safeFetchJson('/api/delivery-requests', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        recipientName: cleanName,
+        recipientEmail: cleanEmail,
+        recipientPhone: cleanPhone,
+        itemName,
+        quantity: parsedQty,
+        deliveryZone: activeZone.label,
+        deliveryFee: activeZone.fee,
+        deliveryAddress: cleanAddress,
+        preferredWindow,
+        notes: cleanNotes,
+      }),
+    });
+
+    setSubmitting(false);
+    setSubmittedRequest({
+      recipientName: cleanName,
+      itemName,
+      quantity: parsedQty,
+      zoneLabel: activeZone.label,
+      fee: activeZone.fee,
+      deliveryAddress: cleanAddress,
+      preferredWindow,
+    });
+    setNotes('');
+
+    if (authToken) {
+      onDeliverySaved();
+    }
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submitDeliveryRequest();
   };
 
   const whatsappDeliveryHref = submittedRequest
@@ -406,6 +431,18 @@ export function DeliveryRequestSection({
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+                {!isOnline && (
+                  <div
+                    role="status"
+                    className="flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
+                  >
+                    <WifiOff className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                    <span>
+                      You are currently offline. Turn on mobile data or Wi-Fi to submit this delivery request.
+                    </span>
+                  </div>
+                )}
+
                 {!authUser && (
                   <p className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-[#475569]">
                     Save this delivery to your profile:{' '}
@@ -439,7 +476,7 @@ export function DeliveryRequestSection({
                       id="delivery-item"
                       value={itemName}
                       onChange={(e) => setItemName(e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     >
                       {deliveryItemOptions.map((opt) => (
                         <option key={opt.id} value={opt.label}>
@@ -464,7 +501,7 @@ export function DeliveryRequestSection({
                       required
                       value={quantity}
                       onChange={(e) => setQuantity(e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] tabular-nums"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] tabular-nums"
                     />
                   </div>
                 </div>
@@ -518,7 +555,7 @@ export function DeliveryRequestSection({
                       value={recipientName}
                       onChange={(e) => setRecipientName(e.target.value)}
                       placeholder="Chinedu Okafor"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
 
@@ -536,7 +573,7 @@ export function DeliveryRequestSection({
                       value={recipientPhone}
                       onChange={(e) => setRecipientPhone(e.target.value)}
                       placeholder="08012345678"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
                 </div>
@@ -556,7 +593,7 @@ export function DeliveryRequestSection({
                       value={recipientEmail}
                       onChange={(e) => setRecipientEmail(e.target.value)}
                       placeholder="recipient@example.com"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
 
@@ -571,7 +608,7 @@ export function DeliveryRequestSection({
                       id="delivery-window"
                       value={preferredWindow}
                       onChange={(e) => setPreferredWindow(e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     >
                       {DELIVERY_TIME_WINDOWS.map((win) => (
                         <option key={win} value={win}>
@@ -596,7 +633,7 @@ export function DeliveryRequestSection({
                     value={deliveryAddress}
                     onChange={(e) => setDeliveryAddress(e.target.value)}
                     placeholder="House number, street name, bus stop or landmark"
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   />
                 </div>
 
@@ -613,17 +650,29 @@ export function DeliveryRequestSection({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Gate code, receiver name, or software pre-install notes"
-                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   />
                 </div>
 
                 {errorMessage && (
                   <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
                   >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                    <span>{errorMessage}</span>
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                      <span>{errorMessage}</span>
+                    </div>
+                    {canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => void submitDeliveryRequest()}
+                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>Retry</span>
+                      </button>
+                    )}
                   </div>
                 )}
 

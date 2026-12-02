@@ -1,4 +1,4 @@
-import { AlertCircle, Check, CheckCircle2, GraduationCap } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, GraduationCap, RefreshCw, WifiOff } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -8,6 +8,7 @@ import {
   TRAINING_PROGRAMS,
   TRAINING_SCHEDULES,
 } from '../data/workstationData';
+import { safeFetchJson } from '../utils/network';
 import type { AuthUser } from './AuthModal';
 import { EASE_SETTLE, RevealBlock } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -38,12 +39,31 @@ export function ChildTrainingSection({
   const [childAge, setChildAge] = useState('');
   const [notes, setNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [canRetry, setCanRetry] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedRecord, setSubmittedRecord] = useState<{
     childName: string;
     program: string;
     schedule: string;
   } | null>(null);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCanRetry(false);
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (authUser) {
@@ -57,9 +77,9 @@ export function ChildTrainingSection({
     }
   }, [authUser]);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitRegistration = async () => {
     setErrorMessage('');
+    setCanRetry(false);
 
     const cleanParentName = parentName.trim();
     const cleanParentEmail = parentEmail.trim();
@@ -95,77 +115,80 @@ export function ChildTrainingSection({
       : '₦25,000';
 
     setSubmitting(true);
-    try {
-      const formspreeResponse = await fetch(FORMSPREE_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          _subject: `${BRAND_NAME} Child Training Registration: ${cleanChildName}`,
-          formType: 'Parent Child Computer Training Registration',
-          parentName: cleanParentName,
-          email: cleanParentEmail,
-          parentPhone: cleanParentPhone,
-          childName: cleanChildName,
-          childAge: parsedAge,
-          program: selectedProgram,
-          programFee: `${programPrice} / month`,
-          schedule,
-          notes: cleanNotes || 'None provided',
-        }),
-      });
-
-      if (!formspreeResponse.ok) {
-        const fsData = (await formspreeResponse.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setErrorMessage(
-          fsData.error || 'Could not submit registration. Please try again.'
-        );
-        return;
-      }
-
-      const headers: Record<string, string> = {
+    const fsRes = await safeFetchJson<{
+      error?: string;
+      errors?: Array<{ message?: string }>;
+    }>(FORMSPREE_ENDPOINT, {
+      method: 'POST',
+      headers: {
         'Content-Type': 'application/json',
-      };
-      if (authToken) {
-        headers.Authorization = `Bearer ${authToken}`;
-      }
-
-      await fetch('/api/training-registrations', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          parentName: cleanParentName,
-          parentEmail: cleanParentEmail,
-          parentPhone: cleanParentPhone,
-          childName: cleanChildName,
-          childAge: parsedAge,
-          program: selectedProgram,
-          schedule,
-          notes: cleanNotes,
-        }),
-      }).catch(() => null);
-
-      setSubmittedRecord({
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        _subject: `${BRAND_NAME} Child Training Registration: ${cleanChildName}`,
+        formType: 'Parent Child Computer Training Registration',
+        parentName: cleanParentName,
+        email: cleanParentEmail,
+        parentPhone: cleanParentPhone,
         childName: cleanChildName,
+        childAge: parsedAge,
+        program: selectedProgram,
+        programFee: `${programPrice} / month`,
+        schedule,
+        notes: cleanNotes || 'None provided',
+      }),
+    });
+
+    if (!fsRes.ok) {
+      setSubmitting(false);
+      const detail = fsRes.data?.errors?.[0]?.message || fsRes.error;
+      setErrorMessage(
+        detail || 'Could not submit registration. Please try again.'
+      );
+      setCanRetry(fsRes.isNetworkError);
+      return;
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    await safeFetchJson('/api/training-registrations', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        parentName: cleanParentName,
+        parentEmail: cleanParentEmail,
+        parentPhone: cleanParentPhone,
+        childName: cleanChildName,
+        childAge: parsedAge,
         program: selectedProgram,
         schedule,
-      });
-      setChildName('');
-      setChildAge('');
-      setNotes('');
+        notes: cleanNotes,
+      }),
+    });
 
-      if (authToken) {
-        onRegistrationSaved();
-      }
-    } catch {
-      setErrorMessage('Network error while saving registration. Please try again.');
-    } finally {
-      setSubmitting(false);
+    setSubmitting(false);
+    setSubmittedRecord({
+      childName: cleanChildName,
+      program: selectedProgram,
+      schedule,
+    });
+    setChildName('');
+    setChildAge('');
+    setNotes('');
+
+    if (authToken) {
+      onRegistrationSaved();
     }
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submitRegistration();
   };
 
   const whatsappConfirmHref = submittedRecord
@@ -331,6 +354,17 @@ export function ChildTrainingSection({
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+                {!isOnline && (
+                  <div
+                    role="status"
+                    className="flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
+                  >
+                    <WifiOff className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                    <span>
+                      You are currently offline. Turn on mobile data or Wi-Fi to submit this registration.
+                    </span>
+                  </div>
+                )}
                 {!authUser && (
                   <p className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#475569]">
                     Want to track your child&apos;s enrollment later?{' '}
@@ -367,7 +401,7 @@ export function ChildTrainingSection({
                       value={parentName}
                       onChange={(e) => setParentName(e.target.value)}
                       placeholder="Amina Bello"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
 
@@ -385,7 +419,7 @@ export function ChildTrainingSection({
                       value={parentPhone}
                       onChange={(e) => setParentPhone(e.target.value)}
                       placeholder="+234 800 000 0000"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
                 </div>
@@ -404,7 +438,7 @@ export function ChildTrainingSection({
                     value={parentEmail}
                     onChange={(e) => setParentEmail(e.target.value)}
                     placeholder="parent@example.com"
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   />
                 </div>
 
@@ -423,7 +457,7 @@ export function ChildTrainingSection({
                       value={childName}
                       onChange={(e) => setChildName(e.target.value)}
                       placeholder="Sadiq Bello"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
 
@@ -443,7 +477,7 @@ export function ChildTrainingSection({
                       value={childAge}
                       onChange={(e) => setChildAge(e.target.value)}
                       placeholder="12"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] tabular-nums"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] tabular-nums"
                     />
                   </div>
                 </div>
@@ -460,7 +494,7 @@ export function ChildTrainingSection({
                       id="training-program"
                       value={selectedProgram}
                       onChange={(e) => setSelectedProgram(e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     >
                       {TRAINING_PROGRAMS.map((program) => (
                         <option key={program.id} value={program.title}>
@@ -481,7 +515,7 @@ export function ChildTrainingSection({
                       id="training-schedule"
                       value={schedule}
                       onChange={(e) => setSchedule(e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     >
                       {TRAINING_SCHEDULES.map((item) => (
                         <option key={item} value={item}>
@@ -505,17 +539,29 @@ export function ChildTrainingSection({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Beginner level, interest in coding, or hardware building"
-                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   />
                 </div>
 
                 {errorMessage && (
                   <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
                   >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                    <span>{errorMessage}</span>
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                      <span>{errorMessage}</span>
+                    </div>
+                    {canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => void submitRegistration()}
+                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>Retry</span>
+                      </button>
+                    )}
                   </div>
                 )}
 

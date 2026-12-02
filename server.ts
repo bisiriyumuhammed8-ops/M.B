@@ -653,7 +653,27 @@ async function startServer() {
     res.status(201).json({ token });
   });
 
+  const adminAttemptTracker = new Map<string, { count: number; lockUntil: number }>();
+  const MAX_ADMIN_ATTEMPTS = 5;
+  const ADMIN_LOCK_WINDOW_MS = 15 * 60 * 1000;
+
   app.post('/api/admin/login', (req: Request, res: Response) => {
+    const clientIp =
+      req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ||
+      req.ip ||
+      req.socket.remoteAddress ||
+      'client';
+
+    const tracker = adminAttemptTracker.get(clientIp);
+    const now = Date.now();
+    if (tracker && tracker.lockUntil > now) {
+      const minutesLeft = Math.max(1, Math.ceil((tracker.lockUntil - now) / 60000));
+      res.status(429).json({
+        error: `Too many wrong passcode attempts. Access locked for ${minutesLeft} minute(s).`,
+      });
+      return;
+    }
+
     const body = req.body as Record<string, unknown>;
     const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
     if (!passcode) {
@@ -664,21 +684,30 @@ async function startServer() {
     const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
     const store = readStore();
 
+    let isValid = false;
     if (store.adminPasscodeHash) {
-      if (!verifyPassword(passcode, store.adminPasscodeHash)) {
-        res.status(401).json({ error: 'Invalid owner passcode.' });
-        return;
-      }
+      isValid = verifyPassword(passcode, store.adminPasscodeHash);
     } else if (envPasscode) {
-      if (!timingSafeCompareStrings(passcode, envPasscode)) {
-        res.status(401).json({ error: 'Invalid owner passcode.' });
-        return;
-      }
+      isValid = timingSafeCompareStrings(passcode, envPasscode);
     } else {
       res.status(409).json({ error: 'Owner passcode has not been set up yet.' });
       return;
     }
 
+    if (!isValid) {
+      const nextCount = (tracker && tracker.lockUntil <= now ? tracker.count : 0) + 1;
+      const lockUntil = nextCount >= MAX_ADMIN_ATTEMPTS ? now + ADMIN_LOCK_WINDOW_MS : 0;
+      adminAttemptTracker.set(clientIp, { count: nextCount, lockUntil });
+      res.status(401).json({
+        error:
+          lockUntil > 0
+            ? 'Too many wrong passcode attempts. Access locked for 15 minutes.'
+            : 'Invalid owner passcode. Restricted to website owner only.',
+      });
+      return;
+    }
+
+    adminAttemptTracker.delete(clientIp);
     const token = signToken(
       { id: 'owner-admin', email: 'owner@mmtechsolution', phone: '', name: 'Store Owner' },
       'admin'
