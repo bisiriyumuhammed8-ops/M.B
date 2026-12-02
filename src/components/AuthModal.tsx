@@ -9,6 +9,12 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
+import {
+  COUNTRIES,
+  getAuthStrings,
+  LANGUAGES,
+  type LanguageCode,
+} from '../data/localeData';
 import { BRAND_NAME, COMPANY_LEGAL_NAME } from '../data/workstationData';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
@@ -18,6 +24,9 @@ export interface AuthUser {
   name: string;
   email: string;
   phone: string;
+  country?: string;
+  countryCode?: string;
+  language?: string;
 }
 
 export interface SavedInquiry {
@@ -51,12 +60,14 @@ export interface SavedDeliveryRequest {
 interface AuthModalProps {
   isOpen: boolean;
   initialMode?: 'login' | 'register';
+  language: LanguageCode;
   user: AuthUser | null;
   inquiries: SavedInquiry[];
   trainingRegistrations: SavedTrainingRegistration[];
   deliveryRequests: SavedDeliveryRequest[];
   loadingRecords: boolean;
   onClose: () => void;
+  onLanguageChange: (lang: LanguageCode) => void;
   onAuthenticated: (token: string, user: AuthUser) => void;
   onLogout: () => void;
 }
@@ -64,16 +75,20 @@ interface AuthModalProps {
 export function AuthModal({
   isOpen,
   initialMode = 'login',
+  language,
   user,
   inquiries,
   trainingRegistrations,
   deliveryRequests,
   loadingRecords,
   onClose,
+  onLanguageChange,
   onAuthenticated,
   onLogout,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [countryName, setCountryName] = useState('Nigeria');
+  const [countryCode, setCountryCode] = useState('+234');
   const [name, setName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
@@ -84,6 +99,18 @@ export function AuthModal({
   const [error, setError] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const t = getAuthStrings(language);
+  const activeCountry =
+    COUNTRIES.find((c) => c.name === countryName) ?? COUNTRIES[0];
+
+  const handleCountryChange = (nextName: string) => {
+    setCountryName(nextName);
+    const matched = COUNTRIES.find((c) => c.name === nextName);
+    if (matched) {
+      setCountryCode(matched.dialCode);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -171,11 +198,20 @@ export function AuthModal({
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         mode === 'login'
-          ? { identifier: trimmedIdentifier, password }
+          ? {
+              identifier: trimmedIdentifier,
+              country: countryName,
+              countryCode,
+              language,
+              password,
+            }
           : {
               name: trimmedName,
               email: trimmedEmail,
               phone: trimmedPhone,
+              country: countryName,
+              countryCode,
+              language,
               password,
             };
 
@@ -283,7 +319,7 @@ export function AuthModal({
                       {user.name}
                     </p>
                     <p className="truncate text-xs text-[#64748B]">
-                      {[user.email, user.phone].filter(Boolean).join(' · ')}
+                      {[user.email, user.phone, user.country].filter(Boolean).join(' · ')}
                     </p>
                   </div>
                 </div>
@@ -418,6 +454,50 @@ export function AuthModal({
               </div>
             ) : (
               <div className="mt-6">
+                <div className="mb-4 grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="auth-modal-country"
+                      className="block text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
+                    >
+                      {t.countryLabel}
+                    </label>
+                    <select
+                      id="auth-modal-country"
+                      value={countryName}
+                      onChange={(e) => handleCountryChange(e.target.value)}
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none"
+                    >
+                      {COUNTRIES.map((c) => (
+                        <option key={`modal-country-${c.code}-${c.name}`} value={c.name}>
+                          {c.name} ({c.dialCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="auth-modal-language"
+                      className="block text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
+                    >
+                      {t.languageLabel}
+                    </label>
+                    <select
+                      id="auth-modal-language"
+                      value={language}
+                      onChange={(e) => onLanguageChange(e.target.value as LanguageCode)}
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none"
+                    >
+                      {LANGUAGES.map((lang) => (
+                        <option key={`modal-lang-${lang.code}`} value={lang.code}>
+                          {lang.nativeName} ({lang.label})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
                   <button
                     type="button"
@@ -428,7 +508,7 @@ export function AuthModal({
                         : 'text-[#475569] hover:text-[#081226]'
                     }`}
                   >
-                    Sign In
+                    {t.signInTab}
                   </button>
                   <button
                     type="button"
@@ -439,7 +519,7 @@ export function AuthModal({
                         : 'text-[#475569] hover:text-[#081226]'
                     }`}
                   >
-                    Create Account
+                    {t.createAccountTab}
                   </button>
                 </div>
 
@@ -450,18 +530,32 @@ export function AuthModal({
                         htmlFor="auth-identifier"
                         className="block text-xs font-semibold text-[#0F172A]"
                       >
-                        Email Address or Phone Number
+                        {t.emailOrPhoneLabel}
                       </label>
-                      <input
-                        id="auth-identifier"
-                        type="text"
-                        required
-                        autoComplete="username"
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="name@example.com or 08012345678"
-                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                      />
+                      <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                        <select
+                          aria-label={t.countryNumberLabel}
+                          value={countryCode}
+                          onChange={(e) => setCountryCode(e.target.value)}
+                          className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-2.5 py-2 text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none sm:w-32 shrink-0"
+                        >
+                          {COUNTRIES.map((c) => (
+                            <option key={`modal-dial-in-${c.code}-${c.name}`} value={c.dialCode}>
+                              {c.code} ({c.dialCode})
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          id="auth-identifier"
+                          type="text"
+                          required
+                          autoComplete="username"
+                          value={identifier}
+                          onChange={(e) => setIdentifier(e.target.value)}
+                          placeholder={`name@example.com or ${activeCountry.examplePhone}`}
+                          className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        />
+                      </div>
                     </div>
                   ) : (
                     <>
@@ -470,7 +564,7 @@ export function AuthModal({
                           htmlFor="auth-name"
                           className="block text-xs font-semibold text-[#0F172A]"
                         >
-                          Full Name
+                          {t.fullNameLabel}
                         </label>
                         <input
                           id="auth-name"
@@ -489,7 +583,7 @@ export function AuthModal({
                           htmlFor="auth-email"
                           className="block text-xs font-semibold text-[#0F172A]"
                         >
-                          Email Address (Optional if entering phone)
+                          {t.emailOptionalLabel}
                         </label>
                         <input
                           id="auth-email"
@@ -507,17 +601,31 @@ export function AuthModal({
                           htmlFor="auth-phone"
                           className="block text-xs font-semibold text-[#0F172A]"
                         >
-                          Phone Number (Optional if entering email)
+                          {t.phoneOptionalLabel}
                         </label>
-                        <input
-                          id="auth-phone"
-                          type="tel"
-                          autoComplete="tel"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="08012345678"
-                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                        />
+                        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                          <select
+                            aria-label={t.countryNumberLabel}
+                            value={countryCode}
+                            onChange={(e) => setCountryCode(e.target.value)}
+                            className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-2.5 py-2 text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none sm:w-32 shrink-0"
+                          >
+                            {COUNTRIES.map((c) => (
+                              <option key={`modal-dial-reg-${c.code}-${c.name}`} value={c.dialCode}>
+                                {c.code} ({c.dialCode})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            id="auth-phone"
+                            type="tel"
+                            autoComplete="tel-national"
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder={activeCountry.examplePhone}
+                            className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          />
+                        </div>
                       </div>
                     </>
                   )}
@@ -527,7 +635,7 @@ export function AuthModal({
                       htmlFor="auth-password"
                       className="block text-xs font-semibold text-[#0F172A]"
                     >
-                      Password
+                      {t.passwordLabel}
                     </label>
                     <div className="relative mt-1.5">
                       <input
@@ -539,7 +647,7 @@ export function AuthModal({
                         }
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 8 characters"
+                        placeholder={t.passwordHint}
                         className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                       <button
@@ -563,7 +671,7 @@ export function AuthModal({
                         htmlFor="auth-confirm-password"
                         className="block text-xs font-semibold text-[#0F172A]"
                       >
-                        Confirm Password
+                        {t.confirmPasswordLabel}
                       </label>
                       <input
                         id="auth-confirm-password"
@@ -572,7 +680,7 @@ export function AuthModal({
                         autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Re-enter your password"
+                        placeholder={t.confirmPasswordLabel}
                         className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                     </div>
@@ -597,33 +705,33 @@ export function AuthModal({
                     className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
                   >
                     {submitting
-                      ? 'Please wait...'
+                      ? t.pleaseWait
                       : mode === 'login'
-                      ? 'Sign In'
-                      : 'Create Account'}
+                      ? t.signInTab
+                      : t.createAccountTab}
                   </button>
 
                   <p className="pt-1 text-center text-xs text-[#475569]">
                     {mode === 'login' ? (
                       <>
-                        New to {BRAND_NAME}?{' '}
+                        {t.newPrompt}{' '}
                         <button
                           type="button"
                           onClick={() => switchMode('register')}
                           className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
                         >
-                          Create a free account
+                          {t.newAction}
                         </button>
                       </>
                     ) : (
                       <>
-                        Already have an account?{' '}
+                        {t.existingPrompt}{' '}
                         <button
                           type="button"
                           onClick={() => switchMode('login')}
                           className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
                         >
-                          Sign in instead
+                          {t.existingAction}
                         </button>
                       </>
                     )}

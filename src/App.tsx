@@ -29,6 +29,7 @@ import { StoreManagerModal } from './components/StoreManagerModal';
 import { SystemPreviewModal } from './components/SystemPreviewModal';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 import { WhatsAppSection } from './components/WhatsAppSection';
+import { AUTH_TRANSLATIONS, type LanguageCode } from './data/localeData';
 import {
   BRAND_NAME,
   buildSystemCatalog,
@@ -65,6 +66,7 @@ export default function App() {
   const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop'>('prices');
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [requireVisitorLogin, setRequireVisitorLogin] = useState(true);
+  const [language, setLanguage] = useState<LanguageCode>('en');
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
@@ -80,8 +82,19 @@ export default function App() {
   useEffect(() => {
     const handleQuotaExceeded = () => setQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+
+    const handleOwnerShortcut = (event: KeyboardEvent) => {
+      if (event.altKey && event.shiftKey && event.key.toLowerCase() === 'o') {
+        event.preventDefault();
+        setStoreManagerTab('prices');
+        setStoreManagerOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleOwnerShortcut);
+
     return () => {
       window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+      window.removeEventListener('keydown', handleOwnerShortcut);
     };
   }, []);
 
@@ -199,6 +212,9 @@ export default function App() {
   const handleAuthenticated = (token: string, user: AuthUser) => {
     setAuthToken(token);
     setAuthUser(user);
+    if (user.language && user.language in AUTH_TRANSLATIONS) {
+      setLanguage(user.language as LanguageCode);
+    }
     void fetchAccountRecords(token);
   };
 
@@ -304,6 +320,8 @@ export default function App() {
         hasEntered ? (
           <AccessGate
             whatsappNumber={whatsappNumber}
+            language={language}
+            onLanguageChange={setLanguage}
             onVisitorAuthenticated={handleAuthenticated}
             onOwnerAuthenticated={(token) => setAdminToken(token)}
           />
@@ -405,6 +423,7 @@ export default function App() {
           laptops={allLaptops}
           prices={prices}
           whatsappNumber={whatsappNumber}
+          isOwner={Boolean(adminToken)}
           onSelectLaptop={(laptop) => handleOpenGetStarted(laptop)}
           onRequestDelivery={handleRequestDelivery}
           onPreviewLaptop={(laptop) => setPreviewSystemId(laptop.id)}
@@ -426,6 +445,7 @@ export default function App() {
         <PricingSection
           laptops={allLaptops}
           prices={prices}
+          isOwner={Boolean(adminToken)}
           onResetPrices={() => {
             void handleResetPrices();
           }}
@@ -458,6 +478,7 @@ export default function App() {
       <Footer
         whatsappNumber={whatsappNumber}
         user={authUser}
+        isOwner={Boolean(adminToken)}
         onOpenAuth={openAuthModal}
         onOpenStoreManager={() => openStoreManager('prices')}
         onGetStarted={() => handleOpenGetStarted()}
@@ -548,12 +569,14 @@ export default function App() {
       <AuthModal
         isOpen={authModalOpen}
         initialMode={authInitialMode}
+        language={language}
         user={authUser}
         inquiries={inquiries}
         trainingRegistrations={trainingRegistrations}
         deliveryRequests={deliveryRequests}
         loadingRecords={loadingRecords}
         onClose={() => setAuthModalOpen(false)}
+        onLanguageChange={setLanguage}
         onAuthenticated={handleAuthenticated}
         onLogout={handleLogout}
       />

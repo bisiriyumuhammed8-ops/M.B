@@ -2,13 +2,20 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
-  KeyRound,
+  Globe,
   Lock,
   MapPin,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  COUNTRIES,
+  getAuthStrings,
+  LANGUAGES,
+  type LanguageCode,
+} from '../data/localeData';
 import {
   BRAND_NAME,
   buildWhatsAppUrl,
@@ -23,16 +30,24 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface AccessGateProps {
   whatsappNumber: string;
+  language: LanguageCode;
+  onLanguageChange: (lang: LanguageCode) => void;
   onVisitorAuthenticated: (token: string, user: AuthUser) => void;
   onOwnerAuthenticated: (adminToken: string) => void;
 }
 
 export function AccessGate({
   whatsappNumber,
+  language,
+  onLanguageChange,
   onVisitorAuthenticated,
   onOwnerAuthenticated,
 }: AccessGateProps) {
-  const [mode, setMode] = useState<'login' | 'register' | 'owner'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+
+  // Locale & country selection
+  const [countryName, setCountryName] = useState('Nigeria');
+  const [countryCode, setCountryCode] = useState('+234');
 
   // Visitor auth fields
   const [name, setName] = useState('');
@@ -43,25 +58,82 @@ export function AccessGate({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Owner direct access fields
+  // Private owner modal (only opened via #owner / ?owner, Alt+Shift+O, or 3x logo tap)
+  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
   const [adminConfigured, setAdminConfigured] = useState<boolean | null>(null);
   const [ownerPasscode, setOwnerPasscode] = useState('');
   const [ownerConfirmPasscode, setOwnerConfirmPasscode] = useState('');
   const [showOwnerPasscode, setShowOwnerPasscode] = useState(false);
+  const [ownerError, setOwnerError] = useState('');
+  const [ownerBusy, setOwnerBusy] = useState(false);
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const t = getAuthStrings(language);
+  const activeCountry =
+    COUNTRIES.find((c) => c.name === countryName) ?? COUNTRIES[0];
+
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('owner') || window.location.hash === '#owner') {
+      setOwnerModalOpen(true);
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey && event.shiftKey && event.key.toLowerCase() === 'o') {
+        event.preventDefault();
+        setOwnerModalOpen(true);
+      } else if (event.key === 'Escape') {
+        setOwnerModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (tapTimerRef.current) {
+        window.clearTimeout(tapTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ownerModalOpen || adminConfigured !== null) return;
     fetch('/api/admin/status')
       .then((res) => res.json())
       .then((data: { configured?: boolean }) => {
         setAdminConfigured(Boolean(data.configured));
       })
       .catch(() => setAdminConfigured(true));
-  }, []);
+  }, [ownerModalOpen, adminConfigured]);
 
-  const switchMode = (nextMode: 'login' | 'register' | 'owner') => {
+  const handleLogoTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) {
+      window.clearTimeout(tapTimerRef.current);
+    }
+    if (tapCountRef.current >= 3) {
+      tapCountRef.current = 0;
+      setOwnerError('');
+      setOwnerModalOpen(true);
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 800);
+  };
+
+  const handleCountryChange = (nextName: string) => {
+    setCountryName(nextName);
+    const matched = COUNTRIES.find((c) => c.name === nextName);
+    if (matched) {
+      setCountryCode(matched.dialCode);
+    }
+  };
+
+  const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
     setError('');
   };
@@ -126,11 +198,20 @@ export function AccessGate({
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         mode === 'login'
-          ? { identifier: trimmedIdentifier, password }
+          ? {
+              identifier: trimmedIdentifier,
+              country: countryName,
+              countryCode,
+              language,
+              password,
+            }
           : {
               name: trimmedName,
               email: trimmedEmail,
               phone: trimmedPhone,
+              country: countryName,
+              countryCode,
+              language,
               password,
             };
 
@@ -163,24 +244,24 @@ export function AccessGate({
 
   const handleOwnerSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    setError('');
+    setOwnerError('');
 
     const cleanPasscode = ownerPasscode.trim();
     if (adminConfigured === false) {
       if (cleanPasscode.length < 6) {
-        setError('Please choose an owner passcode of at least 6 characters.');
+        setOwnerError('Please choose a passcode of at least 6 characters.');
         return;
       }
       if (cleanPasscode !== ownerConfirmPasscode.trim()) {
-        setError('Owner passcodes do not match.');
+        setOwnerError('Passcodes do not match.');
         return;
       }
     } else if (!cleanPasscode) {
-      setError('Please enter your owner passcode.');
+      setOwnerError('Please enter your passcode.');
       return;
     }
 
-    setSubmitting(true);
+    setOwnerBusy(true);
     try {
       const endpoint =
         adminConfigured === false ? '/api/admin/claim' : '/api/admin/login';
@@ -191,17 +272,18 @@ export function AccessGate({
       });
       const data = (await res.json()) as { token?: string; error?: string };
       if (!res.ok || !data.token) {
-        setError(data.error || 'Could not verify owner passcode.');
+        setOwnerError(data.error || 'Invalid passcode.');
         return;
       }
       setOwnerPasscode('');
       setOwnerConfirmPasscode('');
       setAdminConfigured(true);
+      setOwnerModalOpen(false);
       onOwnerAuthenticated(data.token);
     } catch {
-      setError('Network error while verifying owner access.');
+      setOwnerError('Network error while verifying passcode.');
     } finally {
-      setSubmitting(false);
+      setOwnerBusy(false);
     }
   };
 
@@ -211,25 +293,30 @@ export function AccessGate({
   );
 
   return (
-    <div className="min-h-screen bg-[#081226] text-white flex flex-col">
-      {/* Top Address Header */}
+    <div
+      dir={language === 'ar' ? 'rtl' : 'ltr'}
+      className="min-h-screen bg-[#081226] text-white flex flex-col"
+    >
+      {/* Top Address & Language Quick Bar */}
       <div className="border-b border-[#1E3A6E] bg-[#060E1E]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
           <div className="inline-flex items-center gap-2 font-medium text-[#CBD5E1]">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
             <span>{COMPANY_ADDRESS}</span>
           </div>
-          <a
-            href={whatsappHelpHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 font-medium text-white hover:text-[#25D366] transition-colors"
-          >
-            <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
-            <span className="tabular-nums">
-              {whatsappNumber || DEFAULT_WHATSAPP_NUMBER}
-            </span>
-          </a>
+          <div className="flex items-center gap-4">
+            <a
+              href={whatsappHelpHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-medium text-white hover:text-[#25D366] transition-colors"
+            >
+              <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
+              <span className="tabular-nums">
+                {whatsappNumber || DEFAULT_WHATSAPP_NUMBER}
+              </span>
+            </a>
+          </div>
         </div>
       </div>
 
@@ -249,13 +336,21 @@ export function AccessGate({
           {/* Left Brand Overview */}
           <div className="space-y-5 lg:col-span-5">
             <div className="inline-flex items-center gap-3.5">
-              <BrandLogo
-                className="h-14 w-14 shrink-0 rounded-2xl border border-[#2563EB]/40 bg-[#0D1E3E] object-cover shadow-lg"
-                alt={`${COMPANY_LEGAL_NAME} logo`}
-              />
+              <button
+                type="button"
+                onClick={handleLogoTap}
+                onDoubleClick={() => setOwnerModalOpen(true)}
+                aria-label={`${COMPANY_LEGAL_NAME} emblem`}
+                className="shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60A5FA]"
+              >
+                <BrandLogo
+                  className="h-14 w-14 rounded-2xl border border-[#2563EB]/40 bg-[#0D1E3E] object-cover shadow-lg"
+                  alt={`${COMPANY_LEGAL_NAME} logo`}
+                />
+              </button>
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[#60A5FA] uppercase">
-                  Member Portal
+                  {t.portalBadge}
                 </p>
                 <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
                   {COMPANY_LEGAL_NAME}
@@ -264,166 +359,111 @@ export function AccessGate({
             </div>
 
             <p className="text-sm sm:text-base leading-relaxed text-[#CBD5E1]">
-              Sign in with your <span className="font-semibold text-white">email address</span> or{' '}
-              <span className="font-semibold text-white">phone number</span> — or create a free account in seconds — to explore laptops, live pricing, youth computer training, and doorstep delivery.
+              {t.welcomeCopy}
             </p>
 
-            <div className="space-y-2.5 rounded-2xl border border-[#1E3A6E] bg-[#0B1933]/80 p-4 text-xs text-[#CBD5E1]">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#60A5FA]" aria-hidden="true" />
-                <span>Verified access protects pricing, hardware stock photos, and saved delivery orders.</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                <span>
-                  Store Owner can unlock directly without creating a visitor account using{' '}
-                  <button
-                    type="button"
-                    onClick={() => switchMode('owner')}
-                    className="font-semibold text-white underline decoration-[#E04F00] underline-offset-4 hover:text-[#60A5FA] cursor-pointer"
-                  >
-                    Store Owner Access
-                  </button>
-                  .
-                </span>
-              </div>
+            <div className="flex items-start gap-2.5 rounded-2xl border border-[#1E3A6E] bg-[#0B1933]/80 p-4 text-xs text-[#CBD5E1]">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#60A5FA]" aria-hidden="true" />
+              <span>{t.trustLine}</span>
             </div>
           </div>
 
           {/* Right Auth Card */}
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-[#0F172A] shadow-2xl sm:p-8 lg:col-span-7">
-            {/* Mode Switcher */}
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
+            {/* Country & Language Bar */}
+            <div className="mb-5 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="gate-country"
+                  className="block text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
+                >
+                  {t.countryLabel}
+                </label>
+                <select
+                  id="gate-country"
+                  value={countryName}
+                  onChange={(e) => handleCountryChange(e.target.value)}
+                  className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={`${c.code}-${c.name}`} value={c.name}>
+                      {c.name} ({c.dialCode})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="gate-language"
+                  className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
+                >
+                  <Globe className="h-3 w-3 text-[#2563EB]" aria-hidden="true" />
+                  <span>{t.languageLabel}</span>
+                </label>
+                <select
+                  id="gate-language"
+                  value={language}
+                  onChange={(e) => onLanguageChange(e.target.value as LanguageCode)}
+                  className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                >
+                  {LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.nativeName} ({lang.label})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Mode Switcher (Strictly Visitor Sign In / Create Account) */}
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
+                className={`min-h-[42px] rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
                   mode === 'login'
                     ? 'bg-[#081226] text-white'
                     : 'text-[#475569] hover:text-[#081226]'
                 }`}
               >
-                Sign In
+                {t.signInTab}
               </button>
               <button
                 type="button"
                 onClick={() => switchMode('register')}
-                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
+                className={`min-h-[42px] rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
                   mode === 'register'
                     ? 'bg-[#081226] text-white'
                     : 'text-[#475569] hover:text-[#081226]'
                 }`}
               >
-                Create Account
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('owner')}
-                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
-                  mode === 'owner'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[#2563EB] hover:bg-[#EFF6FF]'
-                }`}
-              >
-                Store Owner
+                {t.createAccountTab}
               </button>
             </div>
 
-            {mode === 'owner' ? (
-              <form onSubmit={handleOwnerSubmit} noValidate className="mt-6 space-y-4">
-                <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 text-xs sm:text-sm text-[#475569]">
-                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" aria-hidden="true" />
-                  <p>
-                    {adminConfigured === false
-                      ? 'First-time owner setup: create your private owner passcode so you can enter the website directly anytime without a visitor account.'
-                      : 'Enter your private Store Owner passcode to enter the website directly and manage prices or laptop stock.'}
-                  </p>
-                </div>
-
+            <form onSubmit={handleVisitorSubmit} noValidate className="mt-5 space-y-4">
+              {mode === 'login' ? (
                 <div>
                   <label
-                    htmlFor="gate-owner-passcode"
+                    htmlFor="gate-identifier"
                     className="block text-xs font-semibold text-[#0F172A]"
                   >
-                    {adminConfigured === false ? 'Create Owner Passcode' : 'Owner Passcode'}
+                    {t.emailOrPhoneLabel}
                   </label>
-                  <div className="relative mt-1.5">
-                    <input
-                      id="gate-owner-passcode"
-                      type={showOwnerPasscode ? 'text' : 'password'}
-                      required
-                      value={ownerPasscode}
-                      onChange={(e) => setOwnerPasscode(e.target.value)}
-                      placeholder="At least 6 characters"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowOwnerPasscode((prev) => !prev)}
-                      aria-label={showOwnerPasscode ? 'Hide passcode' : 'Show passcode'}
-                      className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                  <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                    <select
+                      aria-label={t.countryNumberLabel}
+                      value={countryCode}
+                      onChange={(e) => setCountryCode(e.target.value)}
+                      className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] sm:w-36 shrink-0"
                     >
-                      {showOwnerPasscode ? (
-                        <EyeOff className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {adminConfigured === false && (
-                  <div>
-                    <label
-                      htmlFor="gate-owner-confirm"
-                      className="block text-xs font-semibold text-[#0F172A]"
-                    >
-                      Confirm Owner Passcode
-                    </label>
-                    <input
-                      id="gate-owner-confirm"
-                      type={showOwnerPasscode ? 'text' : 'password'}
-                      required
-                      value={ownerConfirmPasscode}
-                      onChange={(e) => setOwnerConfirmPasscode(e.target.value)}
-                      placeholder="Re-enter your owner passcode"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                    />
-                  </div>
-                )}
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer"
-                >
-                  {submitting
-                    ? 'Verifying...'
-                    : adminConfigured === false
-                    ? 'Set Passcode & Enter Website'
-                    : 'Enter Directly as Store Owner'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVisitorSubmit} noValidate className="mt-6 space-y-4">
-                {mode === 'login' ? (
-                  <div>
-                    <label
-                      htmlFor="gate-identifier"
-                      className="block text-xs font-semibold text-[#0F172A]"
-                    >
-                      Email Address or Phone Number
-                    </label>
+                      {COUNTRIES.map((c) => (
+                        <option key={`dial-login-${c.code}-${c.name}`} value={c.dialCode}>
+                          {c.code} ({c.dialCode})
+                        </option>
+                      ))}
+                    </select>
                     <input
                       id="gate-identifier"
                       type="text"
@@ -431,177 +471,304 @@ export function AccessGate({
                       autoComplete="username"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="name@example.com or 08012345678"
+                      placeholder={`name@example.com or ${activeCountry.examplePhone}`}
+                      className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#64748B]">
+                    {t.emailOrPhoneHint}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label
+                      htmlFor="gate-name"
+                      className="block text-xs font-semibold text-[#0F172A]"
+                    >
+                      {t.fullNameLabel}
+                    </label>
+                    <input
+                      id="gate-name"
+                      type="text"
+                      required
+                      autoComplete="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Amina Bello"
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
-                ) : (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="gate-name"
-                        className="block text-xs font-semibold text-[#0F172A]"
+
+                  <div>
+                    <label
+                      htmlFor="gate-email"
+                      className="block text-xs font-semibold text-[#0F172A]"
+                    >
+                      {t.emailOptionalLabel}
+                    </label>
+                    <input
+                      id="gate-email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="gate-phone"
+                      className="block text-xs font-semibold text-[#0F172A]"
+                    >
+                      {t.phoneOptionalLabel}
+                    </label>
+                    <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                      <select
+                        aria-label={t.countryNumberLabel}
+                        value={countryCode}
+                        onChange={(e) => setCountryCode(e.target.value)}
+                        className="min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] sm:w-36 shrink-0"
                       >
-                        Full Name
-                      </label>
+                        {COUNTRIES.map((c) => (
+                          <option key={`dial-reg-${c.code}-${c.name}`} value={c.dialCode}>
+                            {c.code} ({c.dialCode})
+                          </option>
+                        ))}
+                      </select>
                       <input
-                        id="gate-name"
-                        type="text"
-                        required
-                        autoComplete="name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Amina Bello"
-                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        id="gate-phone"
+                        type="tel"
+                        autoComplete="tel-national"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder={activeCountry.examplePhone}
+                        className="min-h-[44px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                     </div>
+                  </div>
+                </>
+              )}
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor="gate-email"
-                          className="block text-xs font-semibold text-[#0F172A]"
-                        >
-                          Email (Optional if phone given)
-                        </label>
-                        <input
-                          id="gate-email"
-                          type="email"
-                          autoComplete="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="name@example.com"
-                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="gate-phone"
-                          className="block text-xs font-semibold text-[#0F172A]"
-                        >
-                          Phone (Optional if email given)
-                        </label>
-                        <input
-                          id="gate-phone"
-                          type="tel"
-                          autoComplete="tel"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="08012345678"
-                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                        />
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                <div>
+              <div>
+                <div className="flex items-baseline justify-between gap-2">
                   <label
                     htmlFor="gate-password"
                     className="block text-xs font-semibold text-[#0F172A]"
                   >
-                    Password
+                    {t.passwordLabel}
                   </label>
-                  <div className="relative mt-1.5">
-                    <input
-                      id="gate-password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 8 characters"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                    />
+                  <span className="text-[11px] text-[#64748B]">{t.passwordHint}</span>
+                </div>
+                <div className="relative mt-1.5">
+                  <input
+                    id="gate-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t.passwordHint}
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {mode === 'register' && (
+                <div>
+                  <label
+                    htmlFor="gate-confirm-password"
+                    className="block text-xs font-semibold text-[#0F172A]"
+                  >
+                    {t.confirmPasswordLabel}
+                  </label>
+                  <input
+                    id="gate-confirm-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder={t.confirmPasswordLabel}
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                  />
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
+              >
+                {submitting
+                  ? t.pleaseWait
+                  : mode === 'login'
+                  ? t.signInButton
+                  : t.createAccountButton}
+              </button>
+
+              <p className="pt-1 text-center text-xs text-[#475569]">
+                {mode === 'login' ? (
+                  <>
+                    {t.newPrompt}{' '}
                     <button
                       type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                      onClick={() => switchMode('register')}
+                      className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
                     >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
-                      )}
+                      {t.newAction}
                     </button>
-                  </div>
-                </div>
-
-                {mode === 'register' && (
-                  <div>
-                    <label
-                      htmlFor="gate-confirm-password"
-                      className="block text-xs font-semibold text-[#0F172A]"
+                  </>
+                ) : (
+                  <>
+                    {t.existingPrompt}{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchMode('login')}
+                      className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
                     >
-                      Confirm Password
-                    </label>
-                    <input
-                      id="gate-confirm-password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter your password"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                    />
-                  </div>
+                      {t.existingAction}
+                    </button>
+                  </>
                 )}
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
-                >
-                  {submitting
-                    ? 'Please wait...'
-                    : mode === 'login'
-                    ? 'Sign In & Enter Website'
-                    : 'Create Account & Enter'}
-                </button>
-
-                <p className="pt-1 text-center text-xs text-[#475569]">
-                  {mode === 'login' ? (
-                    <>
-                      New to {BRAND_NAME}?{' '}
-                      <button
-                        type="button"
-                        onClick={() => switchMode('register')}
-                        className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                      >
-                        Create a free account
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      Already have an account?{' '}
-                      <button
-                        type="button"
-                        onClick={() => switchMode('login')}
-                        className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                      >
-                        Sign in instead
-                      </button>
-                    </>
-                  )}
-                </p>
-              </form>
-            )}
+              </p>
+            </form>
           </div>
         </motion.div>
       </main>
+
+      {/* Hidden Creator Unlock Dialog (opened only via #owner / ?owner or double-clicking logo) */}
+      {ownerModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#060E1E]/85 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="owner-unlock-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-[#0F172A] shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2563EB]/10 text-[#2563EB]">
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold tracking-wide text-[#2563EB] uppercase">
+                    {BRAND_NAME}
+                  </p>
+                  <h2 id="owner-unlock-title" className="text-lg font-bold text-[#081226]">
+                    {adminConfigured === false ? 'Set Owner Passcode' : 'Owner Unlock'}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOwnerModalOpen(false)}
+                aria-label="Close"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-[#F8FAFC] text-[#334155] hover:border-[#2563EB] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleOwnerSubmit} noValidate className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="hidden-owner-passcode"
+                  className="block text-xs font-semibold text-[#0F172A]"
+                >
+                  Passcode
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="hidden-owner-passcode"
+                    type={showOwnerPasscode ? 'text' : 'password'}
+                    required
+                    autoFocus
+                    value={ownerPasscode}
+                    onChange={(e) => setOwnerPasscode(e.target.value)}
+                    placeholder="Enter passcode"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOwnerPasscode((prev) => !prev)}
+                    aria-label={showOwnerPasscode ? 'Hide passcode' : 'Show passcode'}
+                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                  >
+                    {showOwnerPasscode ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {adminConfigured === false && (
+                <div>
+                  <label
+                    htmlFor="hidden-owner-confirm"
+                    className="block text-xs font-semibold text-[#0F172A]"
+                  >
+                    Confirm Passcode
+                  </label>
+                  <input
+                    id="hidden-owner-confirm"
+                    type={showOwnerPasscode ? 'text' : 'password'}
+                    required
+                    value={ownerConfirmPasscode}
+                    onChange={(e) => setOwnerConfirmPasscode(e.target.value)}
+                    placeholder="Re-enter passcode"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                  />
+                </div>
+              )}
+
+              {ownerError && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                  <span>{ownerError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={ownerBusy}
+                className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer"
+              >
+                {ownerBusy ? 'Verifying...' : 'Unlock'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

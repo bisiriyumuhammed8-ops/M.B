@@ -12,6 +12,7 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 interface FooterProps {
   whatsappNumber: string;
   user: AuthUser | null;
+  isOwner: boolean;
   onOpenAuth: (mode?: 'login' | 'register') => void;
   onOpenStoreManager: () => void;
   onGetStarted: () => void;
@@ -20,6 +21,7 @@ interface FooterProps {
 export function Footer({
   whatsappNumber,
   user,
+  isOwner,
   onOpenAuth,
   onOpenStoreManager,
   onGetStarted,
@@ -34,7 +36,10 @@ export function Footer({
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-8 border-b border-[#1E3A6E] pb-10 md:flex-row md:items-center md:justify-between">
           <div className="max-w-md">
-            <div className="flex items-center gap-3">
+            <div
+              onDoubleClick={onOpenStoreManager}
+              className="flex items-center gap-3"
+            >
               <BrandLogo
                 className="h-10 w-10 shrink-0 rounded-xl border border-[#1E3A6E] bg-[#0E1D3B] object-cover"
                 alt={`${COMPANY_LEGAL_NAME} logo`}
@@ -111,13 +116,15 @@ export function Footer({
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={onOpenStoreManager}
-              className="py-1 hover:text-white transition-colors cursor-pointer"
-            >
-              Manage Store
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={onOpenStoreManager}
+                className="py-1 font-medium text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+              >
+                Manage Store
+              </button>
+            )}
             <button
               type="button"
               onClick={onGetStarted}

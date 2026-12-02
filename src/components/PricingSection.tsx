@@ -11,6 +11,7 @@ import { RevealBlock, StaggerCard } from './MotionPrimitives';
 interface PricingSectionProps {
   laptops: LaptopModel[];
   prices: Record<string, string>;
+  isOwner: boolean;
   onResetPrices: () => void;
   onSelectTier: (tier: PricingTier) => void;
   onPreviewTier: (tier: PricingTier) => void;
@@ -20,6 +21,7 @@ interface PricingSectionProps {
 export function PricingSection({
   laptops,
   prices,
+  isOwner,
   onResetPrices,
   onSelectTier,
   onPreviewTier,
@@ -49,27 +51,29 @@ export function PricingSection({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            {hasCustomPrices && (
+          {isOwner && (
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              {hasCustomPrices && (
+                <button
+                  type="button"
+                  onClick={onResetPrices}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-[#334155] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB] hover:text-[#081226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Reset Prices</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={onResetPrices}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-[#334155] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB] hover:text-[#081226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+                onClick={() => onOpenStoreManager('prices')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB] hover:text-[#081226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reset Prices</span>
+                <Pencil className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                <span>Edit All Prices</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onOpenStoreManager('prices')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB] hover:text-[#081226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
-            >
-              <Pencil className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
-              <span>Edit All Prices</span>
-            </button>
-          </div>
+            </div>
+          )}
         </RevealBlock>
 
         <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-stretch">

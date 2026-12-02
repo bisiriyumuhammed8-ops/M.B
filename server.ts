@@ -26,6 +26,9 @@ interface StoredUser {
   email: string;
   phone: string;
   phoneNormalized: string;
+  country?: string;
+  countryCode?: string;
+  language?: string;
   passwordHash: string;
   createdAt: string;
 }
@@ -101,12 +104,18 @@ interface PublicUser {
   name: string;
   email: string;
   phone: string;
+  country?: string;
+  countryCode?: string;
+  language?: string;
 }
 
 interface TokenPayload {
   sub: string;
   email: string;
   phone?: string;
+  country?: string;
+  countryCode?: string;
+  language?: string;
   name: string;
   role?: 'user' | 'admin';
   exp: number;
@@ -211,12 +220,40 @@ function timingSafeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
+function normalizePhone(raw: string, countryCode = '+234'): string {
+  const trimmed = raw.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return '';
+
+  const dialDigits = countryCode.replace(/\D/g, '');
+  if (trimmed.startsWith('+')) {
+    if (dialDigits && digits.startsWith(`${dialDigits}0`) && digits.length > dialDigits.length + 6) {
+      return `${dialDigits}${digits.slice(dialDigits.length + 1)}`;
+    }
+    return digits;
+  }
+
+  if (dialDigits) {
+    if (digits.startsWith(dialDigits) && digits.length >= dialDigits.length + 7) {
+      return digits;
+    }
+    const localDigits = digits.replace(/^0+/, '');
+    return `${dialDigits}${localDigits}`;
+  }
+
   if (digits.length === 11 && digits.startsWith('0')) {
     return `234${digits.slice(1)}`;
   }
   return digits;
+}
+
+function formatDisplayPhone(rawPhone: string, countryCode: string): string {
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('+')) return trimmed;
+  const cleanCode = countryCode.trim().startsWith('+') ? countryCode.trim() : `+${countryCode.replace(/\D/g, '')}`;
+  const cleanNumber = trimmed.replace(/\s+/g, ' ');
+  return cleanCode && cleanCode !== '+' ? `${cleanCode} ${cleanNumber}` : cleanNumber;
 }
 
 function signToken(user: PublicUser, role: 'user' | 'admin' = 'user'): string {
@@ -224,6 +261,9 @@ function signToken(user: PublicUser, role: 'user' | 'admin' = 'user'): string {
     sub: user.id,
     email: user.email,
     phone: user.phone,
+    country: user.country,
+    countryCode: user.countryCode,
+    language: user.language,
     name: user.name,
     role,
     exp: Date.now() + SESSION_TTL_MS,
@@ -291,6 +331,9 @@ function extractBearerUser(req: Request): PublicUser | null {
     id: payload.sub,
     email: payload.email,
     phone: typeof payload.phone === 'string' ? payload.phone : '',
+    country: typeof payload.country === 'string' ? payload.country : 'Nigeria',
+    countryCode: typeof payload.countryCode === 'string' ? payload.countryCode : '+234',
+    language: typeof payload.language === 'string' ? payload.language : 'en',
     name: payload.name,
   };
 }
@@ -380,8 +423,20 @@ async function startServer() {
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
     const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const rawCountry =
+      typeof body.country === 'string' && body.country.trim()
+        ? body.country.trim().slice(0, 80)
+        : 'Nigeria';
+    const rawCountryCode =
+      typeof body.countryCode === 'string' && /^\+\d{1,5}$/.test(body.countryCode.trim())
+        ? body.countryCode.trim()
+        : '+234';
+    const rawLanguage =
+      typeof body.language === 'string' && /^[a-z]{2,5}$/i.test(body.language.trim())
+        ? body.language.trim().toLowerCase()
+        : 'en';
     const rawPassword = typeof body.password === 'string' ? body.password : '';
-    const phoneNormalized = rawPhone ? normalizePhone(rawPhone) : '';
+    const phoneNormalized = rawPhone ? normalizePhone(rawPhone, rawCountryCode) : '';
 
     if (rawName.length < 2 || rawName.length > 80) {
       res.status(400).json({ error: 'Please enter your full name (2 to 80 characters).' });
@@ -395,7 +450,7 @@ async function startServer() {
       res.status(400).json({ error: 'Please enter a valid email address.' });
       return;
     }
-    if (rawPhone && (phoneNormalized.length < 7 || phoneNormalized.length > 15)) {
+    if (rawPhone && (phoneNormalized.length < 7 || phoneNormalized.length > 16)) {
       res.status(400).json({ error: 'Please enter a valid phone number (at least 7 digits).' });
       return;
     }
@@ -419,12 +474,17 @@ async function startServer() {
       return;
     }
 
+    const formattedPhone = rawPhone ? formatDisplayPhone(rawPhone, rawCountryCode) : '';
+
     const newUser: StoredUser = {
       id: crypto.randomUUID(),
       name: rawName,
       email: rawEmail,
-      phone: rawPhone,
+      phone: formattedPhone,
       phoneNormalized,
+      country: rawCountry,
+      countryCode: rawCountryCode,
+      language: rawLanguage,
       passwordHash: hashPassword(rawPassword),
       createdAt: new Date().toISOString(),
     };
@@ -437,6 +497,9 @@ async function startServer() {
       name: newUser.name,
       email: newUser.email,
       phone: newUser.phone,
+      country: newUser.country,
+      countryCode: newUser.countryCode,
+      language: newUser.language,
     };
     const token = signToken(publicUser, 'user');
     res.status(201).json({ token, user: publicUser });
@@ -449,6 +512,18 @@ async function startServer() {
         ? body.identifier.trim()
         : typeof body.email === 'string'
         ? body.email.trim()
+        : '';
+    const rawCountry =
+      typeof body.country === 'string' && body.country.trim()
+        ? body.country.trim().slice(0, 80)
+        : '';
+    const rawCountryCode =
+      typeof body.countryCode === 'string' && /^\+\d{1,5}$/.test(body.countryCode.trim())
+        ? body.countryCode.trim()
+        : '+234';
+    const rawLanguage =
+      typeof body.language === 'string' && /^[a-z]{2,5}$/i.test(body.language.trim())
+        ? body.language.trim().toLowerCase()
         : '';
     const rawPassword = typeof body.password === 'string' ? body.password : '';
 
@@ -471,13 +546,16 @@ async function startServer() {
       }
       matched = store.users.find((u) => u.email === normalizedEmail);
     } else {
-      const normalizedPhone = normalizePhone(rawIdentifier);
-      if (normalizedPhone.length < 7) {
+      const rawDigits = rawIdentifier.replace(/\D/g, '');
+      const normalizedPhone = normalizePhone(rawIdentifier, rawCountryCode);
+      if (rawDigits.length < 7 || normalizedPhone.length < 7) {
         res.status(400).json({ error: 'Please enter a valid email address or phone number.' });
         return;
       }
       matched = store.users.find(
-        (u) => u.phoneNormalized && u.phoneNormalized === normalizedPhone
+        (u) =>
+          u.phoneNormalized &&
+          (u.phoneNormalized === normalizedPhone || u.phoneNormalized === rawDigits)
       );
     }
 
@@ -486,11 +564,21 @@ async function startServer() {
       return;
     }
 
+    if (rawCountry || rawLanguage || (rawCountryCode && !matched.countryCode)) {
+      if (rawCountry) matched.country = rawCountry;
+      if (rawLanguage) matched.language = rawLanguage;
+      if (rawCountryCode && !matched.countryCode) matched.countryCode = rawCountryCode;
+      writeStore(store);
+    }
+
     const publicUser: PublicUser = {
       id: matched.id,
       name: matched.name,
       email: matched.email,
       phone: matched.phone || '',
+      country: matched.country || 'Nigeria',
+      countryCode: matched.countryCode || rawCountryCode || '+234',
+      language: matched.language || rawLanguage || 'en',
     };
     const token = signToken(publicUser, 'user');
     res.json({ token, user: publicUser });
