@@ -13,9 +13,10 @@ const SESSION_SECRET =
     : crypto.randomBytes(32).toString('hex');
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
+const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
 
-if (!STORE_PATH.startsWith(DATA_DIR + path.sep)) {
+if (!STORE_PATH.startsWith(DATA_DIR + path.sep) || !UPLOADS_DIR.startsWith(DATA_DIR + path.sep)) {
   throw new Error('Invalid store path configuration.');
 }
 
@@ -68,11 +69,28 @@ interface StoredDeliveryRequest {
   createdAt: string;
 }
 
+interface StoredLaptop {
+  id: string;
+  name: string;
+  category: string;
+  image: string;
+  imageAlt: string;
+  defaultPrice: string;
+  summary: string;
+  specs: string[];
+  isCustom: boolean;
+  isNewArrival: boolean;
+  createdAt: string;
+}
+
 interface DataStore {
   users: StoredUser[];
   inquiries: StoredInquiry[];
   trainingRegistrations: StoredTrainingRegistration[];
   deliveryRequests: StoredDeliveryRequest[];
+  adminPasscodeHash: string | null;
+  customPrices: Record<string, string>;
+  customLaptops: StoredLaptop[];
 }
 
 interface PublicUser {
@@ -85,6 +103,7 @@ interface TokenPayload {
   sub: string;
   email: string;
   name: string;
+  role?: 'user' | 'admin';
   exp: number;
 }
 
@@ -103,6 +122,9 @@ function readStore(): DataStore {
         inquiries: [],
         trainingRegistrations: [],
         deliveryRequests: [],
+        adminPasscodeHash: null,
+        customPrices: {},
+        customLaptops: [],
       };
       fs.writeFileSync(STORE_PATH, JSON.stringify(empty, null, 2), 'utf8');
       return empty;
@@ -118,9 +140,24 @@ function readStore(): DataStore {
       deliveryRequests: Array.isArray(parsed.deliveryRequests)
         ? parsed.deliveryRequests
         : [],
+      adminPasscodeHash:
+        typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
+      customPrices:
+        parsed.customPrices && typeof parsed.customPrices === 'object' && !Array.isArray(parsed.customPrices)
+          ? parsed.customPrices
+          : {},
+      customLaptops: Array.isArray(parsed.customLaptops) ? parsed.customLaptops : [],
     };
   } catch {
-    return { users: [], inquiries: [], trainingRegistrations: [], deliveryRequests: [] };
+    return {
+      users: [],
+      inquiries: [],
+      trainingRegistrations: [],
+      deliveryRequests: [],
+      adminPasscodeHash: null,
+      customPrices: {},
+      customLaptops: [],
+    };
   }
 }
 
@@ -157,11 +194,18 @@ function verifyPassword(password: string, storedHash: string): boolean {
   }
 }
 
-function signToken(user: PublicUser): string {
+function timingSafeCompareStrings(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function signToken(user: PublicUser, role: 'user' | 'admin' = 'user'): string {
   const payload: TokenPayload = {
     sub: user.id,
     email: user.email,
     name: user.name,
+    role,
     exp: Date.now() + SESSION_TTL_MS,
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -172,7 +216,7 @@ function signToken(user: PublicUser): string {
   return `${encodedPayload}.${signature}`;
 }
 
-function verifyToken(token: string): PublicUser | null {
+function verifyTokenPayload(token: string): TokenPayload | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encodedPayload, signature] = parts;
@@ -199,20 +243,26 @@ function verifyToken(token: string): PublicUser | null {
     if (Date.now() > payload.exp) {
       return null;
     }
-    return { id: payload.sub, email: payload.email, name: payload.name };
+    return payload;
   } catch {
     return null;
   }
 }
 
-function extractBearerUser(req: Request): PublicUser | null {
+function extractBearerPayload(req: Request): TokenPayload | null {
   const authHeader = req.headers.authorization;
   if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
     return null;
   }
   const token = authHeader.slice(7).trim();
   if (!token) return null;
-  return verifyToken(token);
+  return verifyTokenPayload(token);
+}
+
+function extractBearerUser(req: Request): PublicUser | null {
+  const payload = extractBearerPayload(req);
+  if (!payload) return null;
+  return { id: payload.sub, email: payload.email, name: payload.name };
 }
 
 function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
@@ -225,10 +275,69 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
   next();
 }
 
+function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const payload = extractBearerPayload(req);
+  if (!payload || payload.role !== 'admin') {
+    res.status(401).json({ error: 'Owner passcode required to update store catalog.' });
+    return;
+  }
+  req.authUser = { id: payload.sub, email: payload.email, name: payload.name };
+  next();
+}
+
+function isValidLaptopImageUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 500) return false;
+  if (/^\/uploads\/[a-f0-9-]{36}\.(png|jpg|webp)$/.test(trimmed)) {
+    return true;
+  }
+  if (/^\/src\/assets\/images\/[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function detectImageExtension(buffer: Buffer, declaredMime: string): 'png' | 'jpg' | 'webp' | null {
+  if (
+    declaredMime === 'image/png' &&
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return 'png';
+  }
+  if (
+    declaredMime === 'image/jpeg' &&
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff
+  ) {
+    return 'jpg';
+  }
+  if (
+    declaredMime === 'image/webp' &&
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function startServer() {
   const app = express();
+  app.use('/api/admin/uploads', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '64kb' }));
 
   app.post('/api/auth/register', (req: Request, res: Response) => {
@@ -268,7 +377,7 @@ async function startServer() {
     writeStore(store);
 
     const publicUser: PublicUser = { id: newUser.id, name: newUser.name, email: newUser.email };
-    const token = signToken(publicUser);
+    const token = signToken(publicUser, 'user');
     res.status(201).json({ token, user: publicUser });
   });
 
@@ -290,12 +399,279 @@ async function startServer() {
     }
 
     const publicUser: PublicUser = { id: matched.id, name: matched.name, email: matched.email };
-    const token = signToken(publicUser);
+    const token = signToken(publicUser, 'user');
     res.json({ token, user: publicUser });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     res.json({ user: req.authUser });
+  });
+
+  // Public Catalog Endpoint (saved prices + newly added laptops)
+  app.get('/api/catalog', (_req: Request, res: Response) => {
+    const store = readStore();
+    res.json({
+      customPrices: store.customPrices,
+      customLaptops: store.customLaptops,
+    });
+  });
+
+  // Owner / Store Manager Authentication
+  app.get('/api/admin/status', (_req: Request, res: Response) => {
+    const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+    const store = readStore();
+    res.json({
+      configured: Boolean(envPasscode) || Boolean(store.adminPasscodeHash),
+      usingEnvPasscode: Boolean(envPasscode),
+    });
+  });
+
+  app.post('/api/admin/claim', (req: Request, res: Response) => {
+    const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+    const store = readStore();
+    if (envPasscode || store.adminPasscodeHash) {
+      res.status(409).json({ error: 'Owner passcode is already set. Please sign in.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+    if (passcode.length < 6 || passcode.length > 128) {
+      res.status(400).json({ error: 'Passcode must be between 6 and 128 characters.' });
+      return;
+    }
+
+    store.adminPasscodeHash = hashPassword(passcode);
+    writeStore(store);
+
+    const token = signToken(
+      { id: 'owner-admin', email: 'owner@mmtechsolution', name: 'Store Owner' },
+      'admin'
+    );
+    res.status(201).json({ token });
+  });
+
+  app.post('/api/admin/login', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+    if (!passcode) {
+      res.status(400).json({ error: 'Please enter the owner passcode.' });
+      return;
+    }
+
+    const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+    const store = readStore();
+
+    if (envPasscode) {
+      if (!timingSafeCompareStrings(passcode, envPasscode)) {
+        res.status(401).json({ error: 'Invalid owner passcode.' });
+        return;
+      }
+    } else if (store.adminPasscodeHash) {
+      if (!verifyPassword(passcode, store.adminPasscodeHash)) {
+        res.status(401).json({ error: 'Invalid owner passcode.' });
+        return;
+      }
+    } else {
+      res.status(409).json({ error: 'Owner passcode has not been set up yet.' });
+      return;
+    }
+
+    const token = signToken(
+      { id: 'owner-admin', email: 'owner@mmtechsolution', name: 'Store Owner' },
+      'admin'
+    );
+    res.json({ token });
+  });
+
+  // Owner Price & Laptop Catalog Management
+  app.put('/api/admin/prices', requireAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const rawPrices = body.prices;
+    if (!rawPrices || typeof rawPrices !== 'object' || Array.isArray(rawPrices)) {
+      res.status(400).json({ error: 'Invalid prices payload.' });
+      return;
+    }
+
+    const sanitized: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawPrices as Record<string, unknown>)) {
+      if (!/^[a-z0-9-]{1,64}$/.test(key)) {
+        res.status(400).json({ error: 'Invalid item identifier in price list.' });
+        return;
+      }
+      if (typeof val !== 'string') {
+        res.status(400).json({ error: 'Price values must be text.' });
+        return;
+      }
+      const trimmed = val.trim();
+      if (trimmed.length > 0) {
+        if (trimmed.length > 40) {
+          res.status(400).json({ error: 'Price label must be 40 characters or less.' });
+          return;
+        }
+        sanitized[key] = trimmed;
+      }
+    }
+
+    const store = readStore();
+    store.customPrices = { ...store.customPrices, ...sanitized };
+    writeStore(store);
+
+    res.json({ customPrices: store.customPrices });
+  });
+
+  app.post('/api/admin/prices/reset', requireAdmin, (_req: Request, res: Response) => {
+    const store = readStore();
+    store.customPrices = {};
+    writeStore(store);
+    res.json({ customPrices: {} });
+  });
+
+  app.post('/api/admin/uploads', requireAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+    const dataBase64Raw = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+
+    const cleanBase64 = dataBase64Raw.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    if (!cleanBase64 || cleanBase64.length > 5_600_000) {
+      res.status(400).json({ error: 'Image must be a valid PNG, JPEG, or WebP file under 4 MB.' });
+      return;
+    }
+
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 4 * 1024 * 1024) {
+      res.status(400).json({ error: 'Image size must be under 4 MB.' });
+      return;
+    }
+
+    const ext = detectImageExtension(buffer, mimeType);
+    if (!ext) {
+      res.status(400).json({ error: 'Only PNG, JPEG, or WebP images are supported.' });
+      return;
+    }
+
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+
+    const fileName = `${crypto.randomUUID()}.${ext}`;
+    const targetPath = path.resolve(UPLOADS_DIR, fileName);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid upload file path.' });
+      return;
+    }
+
+    fs.writeFileSync(targetPath, buffer);
+    res.status(201).json({ imageUrl: `/uploads/${fileName}` });
+  });
+
+  app.post('/api/admin/laptops', requireAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const category = typeof body.category === 'string' ? body.category.trim() : '';
+    const defaultPrice =
+      typeof body.defaultPrice === 'string' ? body.defaultPrice.trim() : '';
+    const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+    const image = typeof body.image === 'string' ? body.image.trim() : '';
+    const isNewArrival = body.isNewArrival !== false;
+    const rawSpecs = Array.isArray(body.specs) ? body.specs : [];
+    const specs = rawSpecs
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0)
+      .slice(0, 6);
+
+    if (name.length < 2 || name.length > 100) {
+      res.status(400).json({ error: 'Please enter the laptop model name.' });
+      return;
+    }
+    if (category.length < 2 || category.length > 60) {
+      res.status(400).json({ error: 'Please enter the brand or category (e.g. HP Business Laptop).' });
+      return;
+    }
+    if (defaultPrice.length < 1 || defaultPrice.length > 40) {
+      res.status(400).json({ error: 'Please enter the laptop price (e.g. ₦580,000).' });
+      return;
+    }
+    if (summary.length < 5 || summary.length > 400) {
+      res.status(400).json({ error: 'Please enter a short description of the laptop.' });
+      return;
+    }
+    if (!isValidLaptopImageUrl(image)) {
+      res.status(400).json({ error: 'Please upload a laptop photo or enter a valid https:// image URL.' });
+      return;
+    }
+    if (specs.length === 0) {
+      res.status(400).json({ error: 'Please provide at least one hardware specification.' });
+      return;
+    }
+
+    const laptop: StoredLaptop = {
+      id: `laptop-${crypto.randomUUID().slice(0, 8)}`,
+      name,
+      category,
+      image,
+      imageAlt: `${name} — ${category} available at M.M TECH SOLUTION`,
+      defaultPrice,
+      summary,
+      specs,
+      isCustom: true,
+      isNewArrival,
+      createdAt: new Date().toISOString(),
+    };
+
+    const store = readStore();
+    store.customLaptops.unshift(laptop);
+    writeStore(store);
+
+    res.status(201).json({ laptop });
+  });
+
+  app.delete('/api/admin/laptops/:id', requireAdmin, (req: Request, res: Response) => {
+    const id = req.params.id;
+    if (!/^[a-z0-9-]{1,64}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid laptop ID.' });
+      return;
+    }
+
+    const store = readStore();
+    const target = store.customLaptops.find((item) => item.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Laptop not found.' });
+      return;
+    }
+
+    store.customLaptops = store.customLaptops.filter((item) => item.id !== id);
+    delete store.customPrices[id];
+    writeStore(store);
+
+    if (target.image.startsWith('/uploads/')) {
+      const fileName = target.image.slice('/uploads/'.length);
+      if (/^[a-f0-9-]{36}\.(png|jpg|webp)$/.test(fileName)) {
+        const filePath = path.resolve(UPLOADS_DIR, fileName);
+        if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      }
+    }
+
+    res.json({ deletedId: id });
+  });
+
+  app.get('/uploads/:filename', (req: Request, res: Response) => {
+    const filename = req.params.filename;
+    if (!/^[a-f0-9-]{36}\.(png|jpg|webp)$/.test(filename)) {
+      res.status(404).end();
+      return;
+    }
+    const targetPath = path.resolve(UPLOADS_DIR, filename);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(targetPath);
   });
 
   app.get('/api/inquiries', requireAuth, (req: AuthenticatedRequest, res: Response) => {

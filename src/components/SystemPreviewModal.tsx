@@ -11,7 +11,6 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import {
-  ALL_SYSTEM_CATALOG,
   BRAND_NAME,
   buildWhatsAppUrl,
   COMPANY_LEGAL_NAME,
@@ -22,6 +21,7 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface SystemPreviewModalProps {
   systemId: string | null;
+  catalogItems: SystemCatalogItem[];
   prices: Record<string, string>;
   whatsappNumber: string;
   onClose: () => void;
@@ -30,8 +30,12 @@ interface SystemPreviewModalProps {
   onRequestDelivery: (item: SystemCatalogItem) => void;
 }
 
+const ZOOM_LEVELS = [50, 100, 150, 200] as const;
+type ZoomPercent = (typeof ZOOM_LEVELS)[number];
+
 export function SystemPreviewModal({
   systemId,
+  catalogItems,
   prices,
   whatsappNumber,
   onClose,
@@ -39,45 +43,56 @@ export function SystemPreviewModal({
   onOrderSystem,
   onRequestDelivery,
 }: SystemPreviewModalProps) {
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState<ZoomPercent>(100);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const currentIndex = systemId
-    ? ALL_SYSTEM_CATALOG.findIndex((item) => item.id === systemId)
+    ? catalogItems.findIndex((item) => item.id === systemId)
     : -1;
   const activeSystem =
-    currentIndex >= 0 ? ALL_SYSTEM_CATALOG[currentIndex] : null;
+    currentIndex >= 0 ? catalogItems[currentIndex] : null;
 
   useEffect(() => {
-    setZoomed(false);
+    setZoomPercent(100);
   }, [systemId]);
 
   useEffect(() => {
-    if (!systemId) return;
+    if (!systemId || catalogItems.length === 0) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
       } else if (event.key === 'ArrowRight' && currentIndex >= 0) {
-        const nextIndex = (currentIndex + 1) % ALL_SYSTEM_CATALOG.length;
-        onSelectSystemId(ALL_SYSTEM_CATALOG[nextIndex].id);
+        const nextIndex = (currentIndex + 1) % catalogItems.length;
+        onSelectSystemId(catalogItems[nextIndex].id);
       } else if (event.key === 'ArrowLeft' && currentIndex >= 0) {
         const prevIndex =
-          (currentIndex - 1 + ALL_SYSTEM_CATALOG.length) % ALL_SYSTEM_CATALOG.length;
-        onSelectSystemId(ALL_SYSTEM_CATALOG[prevIndex].id);
+          (currentIndex - 1 + catalogItems.length) % catalogItems.length;
+        onSelectSystemId(catalogItems[prevIndex].id);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [systemId, currentIndex, onClose, onSelectSystemId]);
+  }, [systemId, currentIndex, catalogItems, onClose, onSelectSystemId]);
 
   const handleStep = (direction: -1 | 1) => {
-    if (currentIndex < 0) return;
+    if (currentIndex < 0 || catalogItems.length === 0) return;
     const nextIndex =
-      (currentIndex + direction + ALL_SYSTEM_CATALOG.length) %
-      ALL_SYSTEM_CATALOG.length;
-    onSelectSystemId(ALL_SYSTEM_CATALOG[nextIndex].id);
+      (currentIndex + direction + catalogItems.length) % catalogItems.length;
+    onSelectSystemId(catalogItems[nextIndex].id);
+  };
+
+  const stepZoom = (direction: -1 | 1) => {
+    const idx = ZOOM_LEVELS.indexOf(zoomPercent);
+    const nextIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, idx + direction));
+    setZoomPercent(ZOOM_LEVELS[nextIdx]);
+  };
+
+  const cycleImageZoom = () => {
+    if (zoomPercent === 100) setZoomPercent(150);
+    else if (zoomPercent === 150) setZoomPercent(50);
+    else setZoomPercent(100);
   };
 
   return (
@@ -104,10 +119,10 @@ export function SystemPreviewModal({
             className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-[#0F172A] shadow-2xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-4 border-b border-slate-200 bg-[#F8FAFC] px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#F8FAFC] px-4 py-3 sm:px-6">
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
-                  {COMPANY_LEGAL_NAME} • {activeSystem.category}
+                  {COMPANY_LEGAL_NAME} · {activeSystem.category}
                 </p>
                 <h2
                   id="system-preview-title"
@@ -117,25 +132,51 @@ export function SystemPreviewModal({
                 </h2>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setZoomed((prev) => !prev)}
-                  aria-pressed={zoomed}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] cursor-pointer"
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+                {/* Zoom Controls including explicit 50% zoom */}
+                <div
+                  role="group"
+                  aria-label="Image zoom controls"
+                  className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5"
                 >
-                  {zoomed ? (
-                    <>
-                      <ZoomOut className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
-                      <span className="hidden sm:inline">Reset Zoom</span>
-                    </>
-                  ) : (
-                    <>
-                      <ZoomIn className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
-                      <span className="hidden sm:inline">Zoom Photo</span>
-                    </>
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => stepZoom(-1)}
+                    disabled={zoomPercent === 50}
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    className="flex h-8 w-8 items-center justify-center rounded-md text-[#334155] transition-colors hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+
+                  {ZOOM_LEVELS.map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setZoomPercent(level)}
+                      aria-pressed={zoomPercent === level}
+                      className={`min-h-[32px] rounded-md px-2 font-mono text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                        zoomPercent === level
+                          ? 'bg-[#2563EB] text-white'
+                          : 'text-[#334155] hover:bg-slate-100'
+                      }`}
+                    >
+                      {level}%
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() => stepZoom(1)}
+                    disabled={zoomPercent === 200}
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    className="flex h-8 w-8 items-center justify-center rounded-md text-[#334155] transition-colors hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
 
                 <button
                   type="button"
@@ -158,16 +199,15 @@ export function SystemPreviewModal({
                       src={activeSystem.image}
                       alt={activeSystem.imageAlt}
                       referrerPolicy="no-referrer"
-                      onClick={() => setZoomed((prev) => !prev)}
+                      onClick={cycleImageZoom}
                       onError={() =>
                         setFailedImages((prev) => ({
                           ...prev,
                           [activeSystem.id]: true,
                         }))
                       }
-                      className={`h-full w-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-zoom-in ${
-                        zoomed ? 'scale-150 cursor-zoom-out' : 'scale-100'
-                      }`}
+                      style={{ transform: `scale(${zoomPercent / 100})` }}
+                      className="h-full w-full object-contain transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-zoom-in"
                     />
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center p-8 text-center text-white">
@@ -175,6 +215,11 @@ export function SystemPreviewModal({
                       <p className="mt-3 text-base font-semibold">{activeSystem.name}</p>
                     </div>
                   )}
+
+                  {/* Zoom indicator */}
+                  <span className="pointer-events-none absolute left-3 bottom-3 rounded-lg border border-white/20 bg-[#081226]/75 px-2.5 py-1 font-mono text-xs font-semibold text-white tabular-nums">
+                    {zoomPercent}%
+                  </span>
 
                   {/* Prev / Next Overlay Controls */}
                   <button
@@ -197,7 +242,7 @@ export function SystemPreviewModal({
 
                 {/* Thumbnail Strip */}
                 <div className="flex items-center gap-2 overflow-x-auto border-t border-[#1E3A6E] bg-[#0B1730] px-3 py-2.5">
-                  {ALL_SYSTEM_CATALOG.map((item) => {
+                  {catalogItems.map((item) => {
                     const isActive = item.id === activeSystem.id;
                     return (
                       <button
@@ -230,7 +275,9 @@ export function SystemPreviewModal({
                   <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-4">
                     <span className="text-xs font-semibold text-[#2563EB]">
                       {activeSystem.kind === 'laptop'
-                        ? 'Laptop Specification'
+                        ? activeSystem.isNewArrival
+                          ? 'Laptop · New Arrival'
+                          : 'Laptop Specification'
                         : 'Workstation System'}
                     </span>
                     <span className="font-mono text-2xl font-bold text-[#081226] tabular-nums">

@@ -1,0 +1,14 @@
+{
+  "users": [
+    {
+      "id": "d05b986e-d3b7-42ef-a2b8-86ced0a35eb4",
+      "name": "bello fatimah",
+      "email": "remhiboi@gmail.com",
+      "passwordHash": "37ddbcf96456aba51e789cc33ef1d2c3:88d87e99b791407e6e3eb55a1b4ec954678c26ac429a9751b1158f4720ea7f9862efd11724254bfefc0b888831e0bf745449e42ed8d2359111f176690db4f317",
+      "createdAt": "2026-12-02T13:23:04.223Z"
+    }
+  ],
+  "inquiries": [],
+  "trainingRegistrations": [],
+  "deliveryRequests": []
+}

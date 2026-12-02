@@ -24,11 +24,13 @@ import { LocationMapSection } from './components/LocationMapSection';
 import { Navbar } from './components/Navbar';
 import { PageLoader } from './components/PageLoader';
 import { PricingSection } from './components/PricingSection';
+import { StoreManagerModal } from './components/StoreManagerModal';
 import { SystemPreviewModal } from './components/SystemPreviewModal';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 import { WhatsAppSection } from './components/WhatsAppSection';
 import {
   BRAND_NAME,
+  buildSystemCatalog,
   buildWhatsAppUrl,
   COMPANY_ADDRESS,
   DEFAULT_WHATSAPP_NUMBER,
@@ -49,6 +51,7 @@ const INITIAL_PRICES: Record<string, string> = Object.fromEntries([
 export default function App() {
   const [hasEntered, setHasEntered] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [customLaptops, setCustomLaptops] = useState<LaptopModel[]>([]);
   const [prices, setPrices] = useState<Record<string, string>>(INITIAL_PRICES);
   const [whatsappNumber, setWhatsappNumber] = useState<string>(DEFAULT_WHATSAPP_NUMBER);
 
@@ -57,7 +60,12 @@ export default function App() {
   const [deliveryItemName, setDeliveryItemName] = useState<string>('');
   const [previewSystemId, setPreviewSystemId] = useState<string | null>(null);
 
+  const [storeManagerOpen, setStoreManagerOpen] = useState(false);
+  const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop'>('prices');
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [inquiries, setInquiries] = useState<SavedInquiry[]>([]);
@@ -92,6 +100,39 @@ export default function App() {
       document.head.appendChild(ogUrlMeta);
     }
     ogUrlMeta.setAttribute('content', canonicalUrl);
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/catalog')
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            customPrices?: Record<string, string>;
+            customLaptops?: LaptopModel[];
+          } | null
+        ) => {
+          if (!data) return;
+          const loadedLaptops = Array.isArray(data.customLaptops)
+            ? data.customLaptops
+            : [];
+          setCustomLaptops(loadedLaptops);
+
+          const customLaptopDefaults = Object.fromEntries(
+            loadedLaptops.map((item) => [item.id, item.defaultPrice])
+          );
+          const overrides =
+            data.customPrices && typeof data.customPrices === 'object'
+              ? data.customPrices
+              : {};
+          setPrices({
+            ...INITIAL_PRICES,
+            ...customLaptopDefaults,
+            ...overrides,
+          });
+        }
+      )
+      .catch(() => null);
   }, []);
 
   const fetchAccountRecords = useCallback(async (token: string) => {
@@ -150,6 +191,11 @@ export default function App() {
     setDeliveryRequests([]);
   };
 
+  const openAuthModal = (mode: 'login' | 'register' = 'login') => {
+    setAuthInitialMode(mode);
+    setAuthModalOpen(true);
+  };
+
   const handleOpenGetStarted = (selection?: PricingTier | LaptopModel | SystemCatalogItem) => {
     if (selection) {
       setSelectedItemId(selection.id);
@@ -165,20 +211,44 @@ export default function App() {
     }
   };
 
-  const handleUpdatePrice = (itemId: string, value: string) => {
-    setPrices((prev) => ({
-      ...prev,
-      [itemId]: value,
-    }));
+  const openStoreManager = (tab: 'prices' | 'add-laptop' = 'prices') => {
+    setStoreManagerTab(tab);
+    setStoreManagerOpen(true);
   };
 
-  const handleResetPrices = () => {
-    setPrices(INITIAL_PRICES);
+  const handleResetPrices = async () => {
+    if (!adminToken) {
+      openStoreManager('prices');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/prices/reset', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.ok) {
+        const customLaptopDefaults = Object.fromEntries(
+          customLaptops.map((item) => [item.id, item.defaultPrice])
+        );
+        setPrices({
+          ...INITIAL_PRICES,
+          ...customLaptopDefaults,
+        });
+      } else if (res.status === 401) {
+        setAdminToken(null);
+        openStoreManager('prices');
+      }
+    } catch {
+      // Ignore transient network errors
+    }
   };
 
   const handleLoaderComplete = useCallback(() => {
     setHasEntered(true);
   }, []);
+
+  const allLaptops = [...customLaptops, ...LAPTOP_MODELS];
+  const catalogItems = buildSystemCatalog(allLaptops);
 
   const floatingWhatsAppHref = buildWhatsAppUrl(
     whatsappNumber,
@@ -217,13 +287,42 @@ export default function App() {
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
             <span>{COMPANY_ADDRESS}</span>
           </a>
-          <div className="flex items-center gap-4 text-[#CBD5E1]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CBD5E1]">
             <a
               href="#location"
               className="font-medium text-[#60A5FA] hover:text-white transition-colors"
             >
               View Map
             </a>
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+              >
+                Account ({authUser.name.split(' ')[0]})
+              </button>
+            ) : (
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+                >
+                  Sign In
+                </button>
+                <span aria-hidden="true" className="text-[#475569]">
+                  /
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="font-semibold text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+                >
+                  Create Account
+                </button>
+              </div>
+            )}
             <a
               href={floatingWhatsAppHref}
               target="_blank"
@@ -239,7 +338,7 @@ export default function App() {
 
       <Navbar
         user={authUser}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAuth={openAuthModal}
         onGetStarted={() => handleOpenGetStarted()}
       />
 
@@ -250,17 +349,20 @@ export default function App() {
           onPreviewHeroSystem={() => setPreviewSystemId('pro')}
         />
         <LaptopsSection
+          laptops={allLaptops}
           prices={prices}
           whatsappNumber={whatsappNumber}
           onSelectLaptop={(laptop) => handleOpenGetStarted(laptop)}
           onRequestDelivery={handleRequestDelivery}
           onPreviewLaptop={(laptop) => setPreviewSystemId(laptop.id)}
+          onOpenStoreManager={openStoreManager}
         />
         <ChildTrainingSection
           prices={prices}
           whatsappNumber={whatsappNumber}
           authToken={authToken}
           authUser={authUser}
+          onOpenAuth={openAuthModal}
           onRegistrationSaved={() => {
             if (authToken) {
               void fetchAccountRecords(authToken);
@@ -269,18 +371,23 @@ export default function App() {
         />
         <CapabilitiesSection />
         <PricingSection
+          laptops={allLaptops}
           prices={prices}
-          onUpdatePrice={handleUpdatePrice}
-          onResetPrices={handleResetPrices}
+          onResetPrices={() => {
+            void handleResetPrices();
+          }}
           onSelectTier={(tier) => handleOpenGetStarted(tier)}
           onPreviewTier={(tier) => setPreviewSystemId(tier.id)}
+          onOpenStoreManager={openStoreManager}
         />
         <DeliveryRequestSection
+          laptops={allLaptops}
           prices={prices}
           whatsappNumber={whatsappNumber}
           authToken={authToken}
           authUser={authUser}
           preselectedItemName={deliveryItemName}
+          onOpenAuth={openAuthModal}
           onPreviewSystem={(itemId) => setPreviewSystemId(itemId)}
           onDeliverySaved={() => {
             if (authToken) {
@@ -297,7 +404,9 @@ export default function App() {
 
       <Footer
         whatsappNumber={whatsappNumber}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        user={authUser}
+        onOpenAuth={openAuthModal}
+        onOpenStoreManager={() => openStoreManager('prices')}
         onGetStarted={() => handleOpenGetStarted()}
       />
 
@@ -316,6 +425,7 @@ export default function App() {
       <GetStartedModal
         isOpen={getStartedOpen}
         selectedItemId={selectedItemId}
+        laptops={allLaptops}
         prices={prices}
         whatsappNumber={whatsappNumber}
         authToken={authToken}
@@ -332,6 +442,7 @@ export default function App() {
 
       <SystemPreviewModal
         systemId={previewSystemId}
+        catalogItems={catalogItems}
         prices={prices}
         whatsappNumber={whatsappNumber}
         onClose={() => setPreviewSystemId(null)}
@@ -346,8 +457,42 @@ export default function App() {
         }}
       />
 
+      <StoreManagerModal
+        isOpen={storeManagerOpen}
+        initialTab={storeManagerTab}
+        adminToken={adminToken}
+        laptops={allLaptops}
+        prices={prices}
+        onClose={() => setStoreManagerOpen(false)}
+        onAdminAuthenticated={(token) => setAdminToken(token)}
+        onAdminLogout={() => setAdminToken(null)}
+        onPricesUpdated={(nextPrices) => setPrices((prev) => ({ ...prev, ...nextPrices }))}
+        onPricesReset={() => {
+          const customLaptopDefaults = Object.fromEntries(
+            customLaptops.map((item) => [item.id, item.defaultPrice])
+          );
+          setPrices({
+            ...INITIAL_PRICES,
+            ...customLaptopDefaults,
+          });
+        }}
+        onLaptopAdded={(laptop) => {
+          setCustomLaptops((prev) => [laptop, ...prev]);
+          setPrices((prev) => ({ ...prev, [laptop.id]: laptop.defaultPrice }));
+        }}
+        onLaptopDeleted={(laptopId) => {
+          setCustomLaptops((prev) => prev.filter((item) => item.id !== laptopId));
+          setPrices((prev) => {
+            const next = { ...prev };
+            delete next[laptopId];
+            return next;
+          });
+        }}
+      />
+
       <AuthModal
         isOpen={authModalOpen}
+        initialMode={authInitialMode}
         user={authUser}
         inquiries={inquiries}
         trainingRegistrations={trainingRegistrations}

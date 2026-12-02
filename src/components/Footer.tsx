@@ -5,15 +5,25 @@ import {
   COMPANY_ADDRESS,
   COMPANY_LEGAL_NAME,
 } from '../data/workstationData';
+import type { AuthUser } from './AuthModal';
+import { BrandLogo } from './BrandLogo';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface FooterProps {
   whatsappNumber: string;
-  onOpenAuth: () => void;
+  user: AuthUser | null;
+  onOpenAuth: (mode?: 'login' | 'register') => void;
+  onOpenStoreManager: () => void;
   onGetStarted: () => void;
 }
 
-export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps) {
+export function Footer({
+  whatsappNumber,
+  user,
+  onOpenAuth,
+  onOpenStoreManager,
+  onGetStarted,
+}: FooterProps) {
   const whatsappUrl = buildWhatsAppUrl(
     whatsappNumber,
     `Hello ${BRAND_NAME}! I need technical support or pricing information.`
@@ -24,10 +34,16 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-8 border-b border-[#1E3A6E] pb-10 md:flex-row md:items-center md:justify-between">
           <div className="max-w-md">
-            <p className="text-base font-bold tracking-tight text-white">
-              {COMPANY_LEGAL_NAME}
-            </p>
-            <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
+            <div className="flex items-center gap-3">
+              <BrandLogo
+                className="h-10 w-10 shrink-0 rounded-xl border border-[#1E3A6E] bg-[#0E1D3B] object-cover"
+                alt={`${COMPANY_LEGAL_NAME} logo`}
+              />
+              <p className="text-base font-bold tracking-tight text-white">
+                {COMPANY_LEGAL_NAME}
+              </p>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">
               Computer engineering workstations, mobile engineering laptops, children&apos;s computer training, and direct specialist support.
             </p>
             <a
@@ -69,12 +85,38 @@ export function Footer({ whatsappNumber, onOpenAuth, onGetStarted }: FooterProps
               </span>
               <span>WhatsApp</span>
             </a>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login')}
+                className="py-1 font-medium text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+              >
+                My Account
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('login')}
+                  className="py-1 hover:text-white transition-colors cursor-pointer"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('register')}
+                  className="py-1 font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+                >
+                  Create Account
+                </button>
+              </>
+            )}
             <button
               type="button"
-              onClick={onOpenAuth}
+              onClick={onOpenStoreManager}
               className="py-1 hover:text-white transition-colors cursor-pointer"
             >
-              Account
+              Manage Store
             </button>
             <button
               type="button"

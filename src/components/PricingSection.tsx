@@ -1,34 +1,35 @@
 import { Check, Cpu, Eye, Pencil, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import {
-  LAPTOP_MODELS,
   PRICING_TIERS,
   TRAINING_PROGRAMS,
+  type LaptopModel,
   type PricingTier,
 } from '../data/workstationData';
 import { RevealBlock, StaggerCard } from './MotionPrimitives';
 
 interface PricingSectionProps {
+  laptops: LaptopModel[];
   prices: Record<string, string>;
-  onUpdatePrice: (itemId: string, value: string) => void;
   onResetPrices: () => void;
   onSelectTier: (tier: PricingTier) => void;
   onPreviewTier: (tier: PricingTier) => void;
+  onOpenStoreManager: (tab: 'prices' | 'add-laptop') => void;
 }
 
 export function PricingSection({
+  laptops,
   prices,
-  onUpdatePrice,
   onResetPrices,
   onSelectTier,
   onPreviewTier,
+  onOpenStoreManager,
 }: PricingSectionProps) {
-  const [isEditingPrices, setIsEditingPrices] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const hasCustomPrices = [
     ...PRICING_TIERS,
-    ...LAPTOP_MODELS,
+    ...laptops,
     ...TRAINING_PROGRAMS,
   ].some((item) => (prices[item.id] ?? item.defaultPrice) !== item.defaultPrice);
 
@@ -62,16 +63,11 @@ export function PricingSection({
 
             <button
               type="button"
-              onClick={() => setIsEditingPrices((prev) => !prev)}
-              aria-pressed={isEditingPrices}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer ${
-                isEditingPrices
-                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                  : 'border-slate-300 bg-white text-[#334155] hover:border-[#2563EB] hover:text-[#081226]'
-              }`}
+              onClick={() => onOpenStoreManager('prices')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB] hover:text-[#081226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
             >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isEditingPrices ? 'Done Editing' : 'Customize Prices'}</span>
+              <Pencil className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+              <span>Edit All Prices</span>
             </button>
           </div>
         </RevealBlock>
@@ -146,44 +142,19 @@ export function PricingSection({
                       isFeatured ? 'border-[#1E3A6E]' : 'border-slate-200'
                     }`}
                   >
-                    {isEditingPrices ? (
-                      <div className="space-y-2">
-                        <label
-                          htmlFor={`price-input-${tier.id}`}
-                          className={`block text-xs font-medium ${
-                            isFeatured ? 'text-[#60A5FA]' : 'text-[#2563EB]'
-                          }`}
-                        >
-                          Custom price
-                        </label>
-                        <input
-                          id={`price-input-${tier.id}`}
-                          type="text"
-                          value={currentPrice}
-                          onChange={(e) => onUpdatePrice(tier.id, e.target.value)}
-                          placeholder={tier.defaultPrice}
-                          className={`min-h-[44px] w-full rounded-lg border px-3 py-2 font-mono text-2xl font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
-                            isFeatured
-                              ? 'border-[#2F81F7] bg-[#0E1D3B] text-white'
-                              : 'border-[#2563EB] bg-[#F8FAFC] text-[#081226]'
-                          }`}
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-baseline gap-2.5">
-                        <span className="font-mono text-3xl font-bold tracking-tight sm:text-4xl tabular-nums">
-                          {currentPrice || tier.defaultPrice}
-                        </span>
-                        <span
-                          className={`text-sm ${
-                            isFeatured ? 'text-[#94A3B8]' : 'text-[#64748B]'
-                          }`}
-                        >
-                          <span aria-hidden="true">/ </span>
-                          {tier.billingNote}
-                        </span>
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="font-mono text-3xl font-bold tracking-tight sm:text-4xl tabular-nums">
+                        {currentPrice || tier.defaultPrice}
+                      </span>
+                      <span
+                        className={`text-sm ${
+                          isFeatured ? 'text-[#94A3B8]' : 'text-[#64748B]'
+                        }`}
+                      >
+                        <span aria-hidden="true">/ </span>
+                        {tier.billingNote}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Included Items List */}

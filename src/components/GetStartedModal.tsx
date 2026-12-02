@@ -2,12 +2,12 @@ import { AlertCircle, CheckCircle2, Eye, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  ALL_SYSTEM_CATALOG,
   BRAND_NAME,
+  buildSystemCatalog,
   buildWhatsAppUrl,
   FORMSPREE_ENDPOINT,
-  LAPTOP_MODELS,
   PRICING_TIERS,
+  type LaptopModel,
 } from '../data/workstationData';
 import type { AuthUser } from './AuthModal';
 import { EASE_SETTLE } from './MotionPrimitives';
@@ -16,6 +16,7 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 interface GetStartedModalProps {
   isOpen: boolean;
   selectedItemId: string;
+  laptops: LaptopModel[];
   prices: Record<string, string>;
   whatsappNumber: string;
   authToken: string | null;
@@ -29,6 +30,7 @@ interface GetStartedModalProps {
 export function GetStartedModal({
   isOpen,
   selectedItemId,
+  laptops,
   prices,
   whatsappNumber,
   authToken,
@@ -63,10 +65,11 @@ export function GetStartedModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const catalogItems = buildSystemCatalog(laptops);
   const activeOption =
-    ALL_SYSTEM_CATALOG.find((item) => item.id === selectedItemId) ??
-    ALL_SYSTEM_CATALOG.find((item) => item.id === 'pro') ??
-    ALL_SYSTEM_CATALOG[0];
+    catalogItems.find((item) => item.id === selectedItemId) ??
+    catalogItems.find((item) => item.id === 'pro') ??
+    catalogItems[0];
   const activePrice = prices[activeOption.id] || activeOption.defaultPrice;
   const whatsappUrl = buildWhatsAppUrl(
     whatsappNumber,
@@ -261,7 +264,7 @@ export function GetStartedModal({
                   ))}
                 </optgroup>
                 <optgroup label="Engineering Laptops">
-                  {LAPTOP_MODELS.map((laptop) => (
+                  {laptops.map((laptop) => (
                     <option key={laptop.id} value={laptop.id}>
                       {laptop.name} — {prices[laptop.id] || laptop.defaultPrice}
                     </option>

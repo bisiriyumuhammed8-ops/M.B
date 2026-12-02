@@ -17,6 +17,7 @@ interface ChildTrainingSectionProps {
   whatsappNumber: string;
   authToken: string | null;
   authUser: AuthUser | null;
+  onOpenAuth: (mode?: 'login' | 'register') => void;
   onRegistrationSaved: () => void;
 }
 
@@ -25,6 +26,7 @@ export function ChildTrainingSection({
   whatsappNumber,
   authToken,
   authUser,
+  onOpenAuth,
   onRegistrationSaved,
 }: ChildTrainingSectionProps) {
   const [selectedProgram, setSelectedProgram] = useState(TRAINING_PROGRAMS[0].title);
@@ -324,6 +326,27 @@ export function ChildTrainingSection({
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+                {!authUser && (
+                  <p className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#475569]">
+                    Want to track your child&apos;s enrollment later?{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth('register')}
+                      className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                    >
+                      Create an account
+                    </button>{' '}
+                    or{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth('login')}
+                      className="font-semibold text-[#081226] hover:underline cursor-pointer"
+                    >
+                      sign in
+                    </button>
+                    .
+                  </p>
+                )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label

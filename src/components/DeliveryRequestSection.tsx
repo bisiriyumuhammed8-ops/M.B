@@ -10,59 +10,63 @@ import {
 import { motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  ALL_SYSTEM_CATALOG,
   BRAND_NAME,
+  buildSystemCatalog,
   buildWhatsAppUrl,
   COMPANY_ADDRESS,
   DELIVERY_TIME_WINDOWS,
   DELIVERY_ZONES,
   FORMSPREE_ENDPOINT,
-  LAPTOP_MODELS,
   PRICING_TIERS,
+  type LaptopModel,
 } from '../data/workstationData';
 import type { AuthUser } from './AuthModal';
 import { EASE_SETTLE, RevealBlock } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface DeliveryRequestSectionProps {
+  laptops: LaptopModel[];
   prices: Record<string, string>;
   whatsappNumber: string;
   authToken: string | null;
   authUser: AuthUser | null;
   preselectedItemName: string;
+  onOpenAuth: (mode?: 'login' | 'register') => void;
   onDeliverySaved: () => void;
   onPreviewSystem: (itemId: string) => void;
 }
 
-const DELIVERY_ITEM_OPTIONS = [
-  ...LAPTOP_MODELS.map((laptop) => ({
-    id: laptop.id,
-    label: laptop.name,
-    defaultPrice: laptop.defaultPrice,
-  })),
-  ...PRICING_TIERS.map((tier) => ({
-    id: tier.id,
-    label: tier.name,
-    defaultPrice: tier.defaultPrice,
-  })),
-  {
-    id: 'custom-repair-delivery',
-    label: 'Custom Order / Laptop Pickup & Return',
-    defaultPrice: 'Quote on confirmation',
-  },
-];
-
 export function DeliveryRequestSection({
+  laptops,
   prices,
   whatsappNumber,
   authToken,
   authUser,
   preselectedItemName,
+  onOpenAuth,
   onDeliverySaved,
   onPreviewSystem,
 }: DeliveryRequestSectionProps) {
+  const deliveryItemOptions = [
+    ...laptops.map((laptop) => ({
+      id: laptop.id,
+      label: laptop.name,
+      defaultPrice: laptop.defaultPrice,
+    })),
+    ...PRICING_TIERS.map((tier) => ({
+      id: tier.id,
+      label: tier.name,
+      defaultPrice: tier.defaultPrice,
+    })),
+    {
+      id: 'custom-repair-delivery',
+      label: 'Custom Order / Laptop Pickup & Return',
+      defaultPrice: 'Quote on confirmation',
+    },
+  ];
+
   const [selectedZoneId, setSelectedZoneId] = useState(DELIVERY_ZONES[0].id);
-  const [itemName, setItemName] = useState(DELIVERY_ITEM_OPTIONS[0].label);
+  const [itemName, setItemName] = useState(deliveryItemOptions[0]?.label ?? '');
   const [quantity, setQuantity] = useState('1');
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
@@ -98,7 +102,8 @@ export function DeliveryRequestSection({
 
   const activeZone =
     DELIVERY_ZONES.find((zone) => zone.id === selectedZoneId) ?? DELIVERY_ZONES[0];
-  const matchedCatalogItem = ALL_SYSTEM_CATALOG.find(
+  const catalogItems = buildSystemCatalog(laptops);
+  const matchedCatalogItem = catalogItems.find(
     (item) => item.name === itemName
   );
 
@@ -144,7 +149,7 @@ export function DeliveryRequestSection({
       return;
     }
 
-    const matchedItem = DELIVERY_ITEM_OPTIONS.find((opt) => opt.label === itemName);
+    const matchedItem = deliveryItemOptions.find((opt) => opt.label === itemName);
     const itemPrice = matchedItem
       ? prices[matchedItem.id] ?? matchedItem.defaultPrice
       : 'Quote on confirmation';
@@ -396,6 +401,27 @@ export function DeliveryRequestSection({
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+                {!authUser && (
+                  <p className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-[#475569]">
+                    Save this delivery to your profile:{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth('register')}
+                      className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                    >
+                      Create an account
+                    </button>{' '}
+                    or{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth('login')}
+                      className="font-semibold text-[#081226] hover:underline cursor-pointer"
+                    >
+                      sign in
+                    </button>
+                    .
+                  </p>
+                )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div className="sm:col-span-2">
                     <label
@@ -410,7 +436,7 @@ export function DeliveryRequestSection({
                       onChange={(e) => setItemName(e.target.value)}
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     >
-                      {DELIVERY_ITEM_OPTIONS.map((opt) => (
+                      {deliveryItemOptions.map((opt) => (
                         <option key={opt.id} value={opt.label}>
                           {opt.label} ({prices[opt.id] || opt.defaultPrice})
                         </option>

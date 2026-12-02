@@ -1,0 +1,913 @@
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Lock,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  BRAND_NAME,
+  PRICING_TIERS,
+  TRAINING_PROGRAMS,
+  type LaptopModel,
+} from '../data/workstationData';
+import { BrandLogo } from './BrandLogo';
+import { EASE_SETTLE } from './MotionPrimitives';
+
+interface StoreManagerModalProps {
+  isOpen: boolean;
+  initialTab?: 'prices' | 'add-laptop';
+  adminToken: string | null;
+  laptops: LaptopModel[];
+  prices: Record<string, string>;
+  onClose: () => void;
+  onAdminAuthenticated: (token: string) => void;
+  onAdminLogout: () => void;
+  onPricesUpdated: (nextPrices: Record<string, string>) => void;
+  onPricesReset: () => void;
+  onLaptopAdded: (laptop: LaptopModel) => void;
+  onLaptopDeleted: (laptopId: string) => void;
+}
+
+export function StoreManagerModal({
+  isOpen,
+  initialTab = 'prices',
+  adminToken,
+  laptops,
+  prices,
+  onClose,
+  onAdminAuthenticated,
+  onAdminLogout,
+  onPricesUpdated,
+  onPricesReset,
+  onLaptopAdded,
+  onLaptopDeleted,
+}: StoreManagerModalProps) {
+  const [activeTab, setActiveTab] = useState<'prices' | 'add-laptop'>(initialTab);
+  const [adminConfigured, setAdminConfigured] = useState<boolean | null>(null);
+  const [passcode, setPasscode] = useState('');
+  const [confirmPasscode, setConfirmPasscode] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Price editing draft state
+  const [draftPrices, setDraftPrices] = useState<Record<string, string>>({});
+  const [savingPrices, setSavingPrices] = useState(false);
+  const [priceNotice, setPriceNotice] = useState('');
+  const [priceError, setPriceError] = useState('');
+
+  // Add new laptop state
+  const [laptopName, setLaptopName] = useState('');
+  const [laptopCategory, setLaptopCategory] = useState('HP Business Laptop');
+  const [laptopPrice, setLaptopPrice] = useState('₦');
+  const [laptopSummary, setLaptopSummary] = useState('');
+  const [spec1, setSpec1] = useState('');
+  const [spec2, setSpec2] = useState('');
+  const [spec3, setSpec3] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [isNewArrival, setIsNewArrival] = useState(true);
+  const [addingLaptop, setAddingLaptop] = useState(false);
+  const [laptopNotice, setLaptopNotice] = useState('');
+  const [laptopError, setLaptopError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+    setDraftPrices(prices);
+    setPriceNotice('');
+    setPriceError('');
+    setLaptopNotice('');
+    setLaptopError('');
+    setAuthError('');
+
+    if (!adminToken) {
+      fetch('/api/admin/status')
+        .then((res) => res.json())
+        .then((data: { configured?: boolean }) => {
+          setAdminConfigured(Boolean(data.configured));
+        })
+        .catch(() => setAdminConfigured(true));
+    }
+  }, [isOpen, initialTab, prices, adminToken]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  const handleAuthSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthError('');
+    const clean = passcode.trim();
+
+    if (adminConfigured === false) {
+      if (clean.length < 6) {
+        setAuthError('Please choose an owner passcode of at least 6 characters.');
+        return;
+      }
+      if (clean !== confirmPasscode.trim()) {
+        setAuthError('Passcodes do not match.');
+        return;
+      }
+    } else if (!clean) {
+      setAuthError('Please enter your owner passcode.');
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const endpoint =
+        adminConfigured === false ? '/api/admin/claim' : '/api/admin/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: clean }),
+      });
+      const data = (await res.json()) as { token?: string; error?: string };
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'Could not unlock store manager.');
+        return;
+      }
+      setPasscode('');
+      setConfirmPasscode('');
+      setAdminConfigured(true);
+      onAdminAuthenticated(data.token);
+    } catch {
+      setAuthError('Network error while checking passcode.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSaveAllPrices = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!adminToken) return;
+
+    setPriceError('');
+    setPriceNotice('');
+    setSavingPrices(true);
+    try {
+      const res = await fetch('/api/admin/prices', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ prices: draftPrices }),
+      });
+      const data = (await res.json()) as {
+        customPrices?: Record<string, string>;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (res.status === 401) onAdminLogout();
+        setPriceError(data.error || 'Could not save prices.');
+        return;
+      }
+      onPricesUpdated(draftPrices);
+      setPriceNotice('All updated prices are now live on the website.');
+    } catch {
+      setPriceError('Network error while saving prices.');
+    } finally {
+      setSavingPrices(false);
+    }
+  };
+
+  const handleResetAllPrices = async () => {
+    if (!adminToken) return;
+    setPriceError('');
+    setPriceNotice('');
+    setSavingPrices(true);
+    try {
+      const res = await fetch('/api/admin/prices/reset', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+        },
+      });
+      if (!res.ok) {
+        if (res.status === 401) onAdminLogout();
+        setPriceError('Could not reset prices.');
+        return;
+      }
+      onPricesReset();
+      setPriceNotice('Default prices restored.');
+    } catch {
+      setPriceError('Network error while resetting prices.');
+    } finally {
+      setSavingPrices(false);
+    }
+  };
+
+  const handlePhotoFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !adminToken) return;
+
+    setLaptopError('');
+    setLaptopNotice('');
+
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setLaptopError('Please choose a PNG, JPEG, or WebP laptop image.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setLaptopError('Image file must be smaller than 4 MB.');
+      return;
+    }
+
+    setUploadingPhoto(true);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch('/api/admin/uploads', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type,
+          dataBase64: base64,
+        }),
+      });
+      const data = (await res.json()) as { imageUrl?: string; error?: string };
+      if (!res.ok || !data.imageUrl) {
+        if (res.status === 401) onAdminLogout();
+        setLaptopError(data.error || 'Photo upload failed.');
+        return;
+      }
+      setImageUrl(data.imageUrl);
+      setLaptopNotice('Laptop photo uploaded and ready.');
+    } catch {
+      setLaptopError('Could not upload image file.');
+    } finally {
+      setUploadingPhoto(false);
+      event.target.value = '';
+    }
+  };
+
+  const handleAddLaptop = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!adminToken) return;
+
+    setLaptopError('');
+    setLaptopNotice('');
+
+    const cleanName = laptopName.trim();
+    const cleanCategory = laptopCategory.trim();
+    const cleanPrice = laptopPrice.trim();
+    const cleanSummary = laptopSummary.trim();
+    const cleanImage = imageUrl.trim();
+    const specs = [spec1.trim(), spec2.trim(), spec3.trim()].filter(Boolean);
+
+    if (cleanName.length < 2) {
+      setLaptopError('Please enter the laptop model name.');
+      return;
+    }
+    if (!cleanPrice || cleanPrice === '₦') {
+      setLaptopError('Please enter the laptop price (for example ₦580,000).');
+      return;
+    }
+    if (!cleanImage) {
+      setLaptopError('Please upload a picture of the laptop or paste a photo link.');
+      return;
+    }
+    if (cleanSummary.length < 5) {
+      setLaptopError('Please add a short description of the laptop.');
+      return;
+    }
+    if (specs.length === 0) {
+      setLaptopError('Please enter at least one specification.');
+      return;
+    }
+
+    setAddingLaptop(true);
+    try {
+      const res = await fetch('/api/admin/laptops', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          category: cleanCategory,
+          defaultPrice: cleanPrice,
+          summary: cleanSummary,
+          image: cleanImage,
+          specs,
+          isNewArrival,
+        }),
+      });
+      const data = (await res.json()) as { laptop?: LaptopModel; error?: string };
+      if (!res.ok || !data.laptop) {
+        if (res.status === 401) onAdminLogout();
+        setLaptopError(data.error || 'Could not add laptop.');
+        return;
+      }
+
+      onLaptopAdded(data.laptop);
+      setLaptopName('');
+      setLaptopPrice('₦');
+      setLaptopSummary('');
+      setSpec1('');
+      setSpec2('');
+      setSpec3('');
+      setImageUrl('');
+      setLaptopNotice(`${data.laptop.name} is now live on the website!`);
+    } catch {
+      setLaptopError('Network error while adding laptop.');
+    } finally {
+      setAddingLaptop(false);
+    }
+  };
+
+  const handleDeleteCustomLaptop = async (id: string) => {
+    if (!adminToken) return;
+    try {
+      const res = await fetch(`/api/admin/laptops/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.ok) {
+        onLaptopDeleted(id);
+      } else if (res.status === 401) {
+        onAdminLogout();
+      }
+    } catch {
+      // Ignore transient delete error
+    }
+  };
+
+  const customLaptops = laptops.filter((item) => item.isCustom);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="store-manager-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: EASE_SETTLE }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="store-manager-title"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.97 }}
+            transition={{ duration: 0.22, ease: EASE_SETTLE }}
+            className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-[#0F172A] shadow-2xl sm:p-8"
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+              <div className="flex items-center gap-3">
+                <BrandLogo
+                  className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 bg-[#081226] object-cover"
+                  alt={`${BRAND_NAME} logo`}
+                />
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                    {BRAND_NAME} Store Manager
+                  </p>
+                  <h2
+                    id="store-manager-title"
+                    className="text-xl font-bold text-[#081226] sm:text-2xl"
+                  >
+                    {adminToken
+                      ? 'Update Prices & Add Laptops'
+                      : adminConfigured === false
+                      ? 'Set Owner Passcode'
+                      : 'Owner Unlock'}
+                  </h2>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close store manager"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-200 bg-[#F8FAFC] text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {!adminToken ? (
+              <form onSubmit={handleAuthSubmit} noValidate className="mt-6 space-y-4">
+                <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 text-xs sm:text-sm text-[#475569]">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" aria-hidden="true" />
+                  <p>
+                    {adminConfigured === false
+                      ? 'Create a private owner passcode (one-time setup) so only you can change live prices and upload brand new laptops anytime.'
+                      : 'Enter your owner passcode to change prices or publish new laptop listings.'}
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="owner-passcode"
+                    className="block text-xs font-semibold text-[#0F172A]"
+                  >
+                    {adminConfigured === false ? 'Create Owner Passcode' : 'Owner Passcode'}
+                  </label>
+                  <div className="relative mt-1.5">
+                    <input
+                      id="owner-passcode"
+                      type={showPasscode ? 'text' : 'password'}
+                      required
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      placeholder="At least 6 characters"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscode((prev) => !prev)}
+                      aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                      className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                    >
+                      {showPasscode ? (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {adminConfigured === false && (
+                  <div>
+                    <label
+                      htmlFor="owner-confirm-passcode"
+                      className="block text-xs font-semibold text-[#0F172A]"
+                    >
+                      Confirm Passcode
+                    </label>
+                    <input
+                      id="owner-confirm-passcode"
+                      type={showPasscode ? 'text' : 'password'}
+                      required
+                      value={confirmPasscode}
+                      onChange={(e) => setConfirmPasscode(e.target.value)}
+                      placeholder="Re-enter your owner passcode"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    />
+                  </div>
+                )}
+
+                {authError && (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                    <span>{authError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
+                >
+                  {authBusy
+                    ? 'Please wait...'
+                    : adminConfigured === false
+                    ? 'Save Passcode & Unlock'
+                    : 'Unlock Store Manager'}
+                </button>
+              </form>
+            ) : (
+              <div className="mt-6">
+                {/* Tabs */}
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('prices')}
+                    className={`min-h-[42px] rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'prices'
+                        ? 'bg-[#081226] text-white'
+                        : 'text-[#475569] hover:text-[#081226]'
+                    }`}
+                  >
+                    Edit All Prices
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('add-laptop')}
+                    className={`min-h-[42px] rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'add-laptop'
+                        ? 'bg-[#081226] text-white'
+                        : 'text-[#475569] hover:text-[#081226]'
+                    }`}
+                  >
+                    Add New Laptop
+                  </button>
+                </div>
+
+                {activeTab === 'prices' ? (
+                  <form onSubmit={handleSaveAllPrices} className="mt-5 space-y-6">
+                    <div>
+                      <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Laptops
+                      </h3>
+                      <div className="mt-2.5 space-y-2.5">
+                        {laptops.map((laptop) => (
+                          <div
+                            key={laptop.id}
+                            className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-[#081226]">
+                                {laptop.name}
+                              </p>
+                              <p className="text-xs text-[#64748B]">{laptop.category}</p>
+                            </div>
+                            <input
+                              type="text"
+                              aria-label={`Price for ${laptop.name}`}
+                              value={draftPrices[laptop.id] ?? laptop.defaultPrice}
+                              onChange={(e) =>
+                                setDraftPrices((prev) => ({
+                                  ...prev,
+                                  [laptop.id]: e.target.value,
+                                }))
+                              }
+                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Workstations
+                      </h3>
+                      <div className="mt-2.5 space-y-2.5">
+                        {PRICING_TIERS.map((tier) => (
+                          <div
+                            key={tier.id}
+                            className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-[#081226]">
+                                {tier.name}
+                              </p>
+                              <p className="text-xs text-[#64748B]">{tier.billingNote}</p>
+                            </div>
+                            <input
+                              type="text"
+                              aria-label={`Price for ${tier.name}`}
+                              value={draftPrices[tier.id] ?? tier.defaultPrice}
+                              onChange={(e) =>
+                                setDraftPrices((prev) => ({
+                                  ...prev,
+                                  [tier.id]: e.target.value,
+                                }))
+                              }
+                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Youth Computer Training
+                      </h3>
+                      <div className="mt-2.5 space-y-2.5">
+                        {TRAINING_PROGRAMS.map((program) => (
+                          <div
+                            key={program.id}
+                            className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-[#081226]">
+                                {program.title}
+                              </p>
+                              <p className="text-xs text-[#64748B]">{program.ageRange}</p>
+                            </div>
+                            <input
+                              type="text"
+                              aria-label={`Price for ${program.title}`}
+                              value={draftPrices[program.id] ?? program.defaultPrice}
+                              onChange={(e) =>
+                                setDraftPrices((prev) => ({
+                                  ...prev,
+                                  [program.id]: e.target.value,
+                                }))
+                              }
+                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {priceError && (
+                      <div
+                        role="alert"
+                        className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                      >
+                        <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                        <span>{priceError}</span>
+                      </div>
+                    )}
+
+                    {priceNotice && (
+                      <div className="flex items-center gap-2 rounded-lg border border-[#2563EB]/30 bg-[#EFF6FF] px-3 py-2 text-xs font-semibold text-[#081226]">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2563EB]" aria-hidden="true" />
+                        <span>{priceNotice}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <button
+                        type="button"
+                        onClick={handleResetAllPrices}
+                        disabled={savingPrices}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:border-[#2563EB] cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Reset Defaults</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={savingPrices}
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#E04F00] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
+                      >
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        <span>{savingPrices ? 'Saving...' : 'Save All Prices'}</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="mt-5 space-y-6">
+                    <form onSubmit={handleAddLaptop} noValidate className="space-y-4">
+                      {/* Photo Upload or URL */}
+                      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+                        <p className="text-xs font-semibold text-[#0F172A]">
+                          Laptop Picture
+                        </p>
+                        <div className="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                          {/^(\/uploads\/|\/src\/assets\/|https?:\/\/)/i.test(
+                            imageUrl.trim()
+                          ) && (
+                            <div className="h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-[#081226]">
+                              <img
+                                src={imageUrl.trim()}
+                                alt="New laptop preview"
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex-1 space-y-2.5">
+                            <label className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#2563EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#2563EB] transition-colors hover:bg-[#EFF6FF] cursor-pointer">
+                              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                              <span>
+                                {uploadingPhoto
+                                  ? 'Uploading Photo...'
+                                  : 'Upload Laptop Photo (PNG / JPG)'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={handlePhotoFileChange}
+                                disabled={uploadingPhoto}
+                                className="sr-only"
+                              />
+                            </label>
+
+                            <input
+                              type="url"
+                              value={imageUrl}
+                              onChange={(e) => setImageUrl(e.target.value)}
+                              placeholder="Or paste https:// image link"
+                              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="new-laptop-name"
+                            className="block text-xs font-semibold text-[#0F172A]"
+                          >
+                            Laptop Model Name
+                          </label>
+                          <input
+                            id="new-laptop-name"
+                            type="text"
+                            required
+                            value={laptopName}
+                            onChange={(e) => setLaptopName(e.target.value)}
+                            placeholder="e.g. HP EliteBook 840 G11"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="new-laptop-price"
+                            className="block text-xs font-semibold text-[#0F172A]"
+                          >
+                            Price (₦)
+                          </label>
+                          <input
+                            id="new-laptop-price"
+                            type="text"
+                            required
+                            value={laptopPrice}
+                            onChange={(e) => setLaptopPrice(e.target.value)}
+                            placeholder="₦580,000"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#0F172A] tabular-nums focus:border-[#2563EB] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="new-laptop-category"
+                            className="block text-xs font-semibold text-[#0F172A]"
+                          >
+                            Brand / Category
+                          </label>
+                          <input
+                            id="new-laptop-category"
+                            type="text"
+                            required
+                            value={laptopCategory}
+                            onChange={(e) => setLaptopCategory(e.target.value)}
+                            placeholder="e.g. HP Business Laptop"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          />
+                        </div>
+
+                        <label className="flex items-center gap-2.5 pt-6 text-xs font-semibold text-[#081226] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isNewArrival}
+                            onChange={(e) => setIsNewArrival(e.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-[#2563EB]"
+                          />
+                          <span>Label as Brand New Arrival</span>
+                        </label>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="new-laptop-summary"
+                          className="block text-xs font-semibold text-[#0F172A]"
+                        >
+                          Short Description
+                        </label>
+                        <textarea
+                          id="new-laptop-summary"
+                          rows={2}
+                          required
+                          value={laptopSummary}
+                          onChange={(e) => setLaptopSummary(e.target.value)}
+                          placeholder="Brand new sealed laptop ready for engineering, office work, and coding."
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-[#0F172A]">
+                          Key Specifications (up to 3)
+                        </p>
+                        <input
+                          type="text"
+                          value={spec1}
+                          onChange={(e) => setSpec1(e.target.value)}
+                          placeholder='e.g. 14" FHD+ anti-glare display, Intel Core Ultra 7'
+                          className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={spec2}
+                          onChange={(e) => setSpec2(e.target.value)}
+                          placeholder="e.g. 16GB DDR5 RAM & 1TB NVMe SSD"
+                          className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={spec3}
+                          onChange={(e) => setSpec3(e.target.value)}
+                          placeholder="e.g. Brand new in box with 1-year warranty"
+                          className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                      </div>
+
+                      {laptopError && (
+                        <div
+                          role="alert"
+                          className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-900"
+                        >
+                          <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                          <span>{laptopError}</span>
+                        </div>
+                      )}
+
+                      {laptopNotice && (
+                        <div className="flex items-center gap-2 rounded-lg border border-[#2563EB]/30 bg-[#EFF6FF] px-3 py-2 text-xs font-semibold text-[#081226]">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2563EB]" aria-hidden="true" />
+                          <span>{laptopNotice}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={addingLaptop || uploadingPhoto}
+                        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <span>{addingLaptop ? 'Publishing...' : 'Add Laptop to Website'}</span>
+                      </button>
+                    </form>
+
+                    {customLaptops.length > 0 && (
+                      <div className="border-t border-slate-200 pt-5">
+                        <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                          Your Added Laptops ({customLaptops.length})
+                        </h3>
+                        <ul className="mt-3 space-y-2.5">
+                          {customLaptops.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <img
+                                  src={item.image}
+                                  alt={item.name}
+                                  referrerPolicy="no-referrer"
+                                  className="h-11 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-semibold text-[#081226]">
+                                    {item.name}
+                                  </p>
+                                  <p className="font-mono text-xs text-[#2563EB] tabular-nums">
+                                    {prices[item.id] ?? item.defaultPrice}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCustomLaptop(item.id)}
+                                aria-label={`Remove ${item.name}`}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] hover:border-[#E04F00] hover:text-[#E04F00] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Remove</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

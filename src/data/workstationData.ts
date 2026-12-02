@@ -30,6 +30,8 @@ export interface LaptopModel {
   defaultPrice: string;
   summary: string;
   specs: string[];
+  isCustom?: boolean;
+  isNewArrival?: boolean;
 }
 
 export interface TrainingProgram {
@@ -44,6 +46,11 @@ export interface TrainingProgram {
 
 export const BRAND_NAME = 'M.M TECH';
 export const COMPANY_LEGAL_NAME = 'M.M TECH SOLUTION';
+export const BRAND_LOGO_URLS = [
+  'https://i.imgur.com/GoCaL1c.png',
+  'https://i.imgur.com/GoCaL1c.jpg',
+  '/favicon.svg',
+] as const;
 export const DEFAULT_WHATSAPP_NUMBER = '07078187296';
 export const FORMSPREE_ENDPOINT = 'https://formspree.io/f/xrpqwklk';
 export const COMPANY_ADDRESS = 'No. 7 Sanusi Street, Ijeshatedo, Surulere';
@@ -369,29 +376,35 @@ export interface SystemCatalogItem {
   defaultPrice: string;
   summary: string;
   specs: string[];
+  isNewArrival?: boolean;
 }
 
-export const ALL_SYSTEM_CATALOG: SystemCatalogItem[] = [
-  ...LAPTOP_MODELS.map((laptop) => ({
-    id: laptop.id,
-    kind: 'laptop' as const,
-    name: laptop.name,
-    category: laptop.category,
-    image: laptop.image,
-    imageAlt: laptop.imageAlt,
-    defaultPrice: laptop.defaultPrice,
-    summary: laptop.summary,
-    specs: laptop.specs,
-  })),
-  ...PRICING_TIERS.map((tier) => ({
-    id: tier.id,
-    kind: 'workstation' as const,
-    name: tier.name,
-    category: tier.billingNote,
-    image: tier.image,
-    imageAlt: tier.imageAlt,
-    defaultPrice: tier.defaultPrice,
-    summary: tier.subtitle,
-    specs: tier.includes,
-  })),
-];
+export function buildSystemCatalog(laptops: LaptopModel[]): SystemCatalogItem[] {
+  return [
+    ...laptops.map((laptop) => ({
+      id: laptop.id,
+      kind: 'laptop' as const,
+      name: laptop.name,
+      category: laptop.category,
+      image: laptop.image,
+      imageAlt: laptop.imageAlt,
+      defaultPrice: laptop.defaultPrice,
+      summary: laptop.summary,
+      specs: laptop.specs,
+      isNewArrival: laptop.isNewArrival,
+    })),
+    ...PRICING_TIERS.map((tier) => ({
+      id: tier.id,
+      kind: 'workstation' as const,
+      name: tier.name,
+      category: tier.billingNote,
+      image: tier.image,
+      imageAlt: tier.imageAlt,
+      defaultPrice: tier.defaultPrice,
+      summary: tier.subtitle,
+      specs: tier.includes,
+    })),
+  ];
+}
+
+export const ALL_SYSTEM_CATALOG: SystemCatalogItem[] = buildSystemCatalog(LAPTOP_MODELS);
