@@ -17,6 +17,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  phone: string;
 }
 
 export interface SavedInquiry {
@@ -74,7 +75,9 @@ export function AuthModal({
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [name, setName] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -112,17 +115,45 @@ export function AuthModal({
     setError('');
     setStatusNotice('');
 
-    const trimmedEmail = email.trim();
     const trimmedName = name.trim();
+    const trimmedIdentifier = identifier.trim();
+    const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    if (mode === 'register' && trimmedName.length < 2) {
-      setError('Please enter your full name (at least 2 characters).');
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError('Please enter a valid email address.');
-      return;
+    if (mode === 'login') {
+      if (!trimmedIdentifier) {
+        setError('Please enter your email address or phone number.');
+        return;
+      }
+      if (trimmedIdentifier.includes('@') && !emailPattern.test(trimmedIdentifier)) {
+        setError('Please enter a valid email address.');
+        return;
+      }
+      if (
+        !trimmedIdentifier.includes('@') &&
+        trimmedIdentifier.replace(/\D/g, '').length < 7
+      ) {
+        setError('Please enter a valid phone number or email address.');
+        return;
+      }
+    } else {
+      if (trimmedName.length < 2) {
+        setError('Please enter your full name (at least 2 characters).');
+        return;
+      }
+      if (!trimmedEmail && !trimmedPhone) {
+        setError('Please enter your email address or phone number.');
+        return;
+      }
+      if (trimmedEmail && !emailPattern.test(trimmedEmail)) {
+        setError('Please enter a valid email address.');
+        return;
+      }
+      if (trimmedPhone && trimmedPhone.replace(/\D/g, '').length < 7) {
+        setError('Please enter a valid phone number (at least 7 digits).');
+        return;
+      }
     }
 
     if (password.length < 8) {
@@ -140,8 +171,13 @@ export function AuthModal({
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         mode === 'login'
-          ? { email: trimmedEmail, password }
-          : { name: trimmedName, email: trimmedEmail, password };
+          ? { identifier: trimmedIdentifier, password }
+          : {
+              name: trimmedName,
+              email: trimmedEmail,
+              phone: trimmedPhone,
+              password,
+            };
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -246,7 +282,9 @@ export function AuthModal({
                     <p className="truncate text-sm font-semibold text-[#081226]">
                       {user.name}
                     </p>
-                    <p className="truncate text-xs text-[#64748B]">{user.email}</p>
+                    <p className="truncate text-xs text-[#64748B]">
+                      {[user.email, user.phone].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
                 </div>
 
@@ -406,45 +444,83 @@ export function AuthModal({
                 </div>
 
                 <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
-                  {mode === 'register' && (
+                  {mode === 'login' ? (
                     <div>
                       <label
-                        htmlFor="auth-name"
+                        htmlFor="auth-identifier"
                         className="block text-xs font-semibold text-[#0F172A]"
                       >
-                        Full Name
+                        Email Address or Phone Number
                       </label>
                       <input
-                        id="auth-name"
+                        id="auth-identifier"
                         type="text"
                         required
-                        autoComplete="name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Amina Bello"
+                        autoComplete="username"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder="name@example.com or 08012345678"
                         className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                     </div>
-                  )}
+                  ) : (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="auth-name"
+                          className="block text-xs font-semibold text-[#0F172A]"
+                        >
+                          Full Name
+                        </label>
+                        <input
+                          id="auth-name"
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="Amina Bello"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        />
+                      </div>
 
-                  <div>
-                    <label
-                      htmlFor="auth-email"
-                      className="block text-xs font-semibold text-[#0F172A]"
-                    >
-                      Email Address
-                    </label>
-                    <input
-                      id="auth-email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                    />
-                  </div>
+                      <div>
+                        <label
+                          htmlFor="auth-email"
+                          className="block text-xs font-semibold text-[#0F172A]"
+                        >
+                          Email Address (Optional if entering phone)
+                        </label>
+                        <input
+                          id="auth-email"
+                          type="email"
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="name@example.com"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="auth-phone"
+                          className="block text-xs font-semibold text-[#0F172A]"
+                        >
+                          Phone Number (Optional if entering email)
+                        </label>
+                        <input
+                          id="auth-phone"
+                          type="tel"
+                          autoComplete="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="08012345678"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div>
                     <label

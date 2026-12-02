@@ -6,6 +6,7 @@
 import { MapPin } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
+import { AccessGate } from './components/AccessGate';
 import {
   AuthModal,
   type AuthUser,
@@ -63,6 +64,7 @@ export default function App() {
   const [storeManagerOpen, setStoreManagerOpen] = useState(false);
   const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop'>('prices');
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [requireVisitorLogin, setRequireVisitorLogin] = useState(true);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
@@ -103,7 +105,24 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/catalog')
+    fetch('/api/access-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { requireVisitorLogin?: boolean } | null) => {
+        if (data && typeof data.requireVisitorLogin === 'boolean') {
+          setRequireVisitorLogin(data.requireVisitorLogin);
+        }
+      })
+      .catch(() => null);
+  }, []);
+
+  const activeToken = authToken || adminToken;
+  const hasWebsiteAccess = !requireVisitorLogin || Boolean(authUser || adminToken);
+
+  useEffect(() => {
+    if (!hasWebsiteAccess) return;
+    fetch('/api/catalog', {
+      headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : undefined,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -133,7 +152,7 @@ export default function App() {
         }
       )
       .catch(() => null);
-  }, []);
+  }, [hasWebsiteAccess, activeToken]);
 
   const fetchAccountRecords = useCallback(async (token: string) => {
     setLoadingRecords(true);
@@ -257,7 +276,11 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen overflow-x-hidden bg-white text-[#0F172A]">
+      <div
+        className={`min-h-screen overflow-x-hidden ${
+          hasWebsiteAccess ? 'bg-white text-[#0F172A]' : 'bg-[#081226] text-white'
+        }`}
+      >
       {!hasEntered && <PageLoader onComplete={handleLoaderComplete} />}
 
       {quotaExceeded && (
@@ -277,70 +300,100 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Address Strip */}
-      <div className="border-b border-[#1E3A6E] bg-[#081226] text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2 text-xs sm:px-6 lg:px-8">
-          <a
-            href="#location"
-            className="inline-flex items-center gap-2 font-medium text-[#E2E8F0] transition-colors hover:text-white"
-          >
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
-            <span>{COMPANY_ADDRESS}</span>
-          </a>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CBD5E1]">
-            <a
-              href="#location"
-              className="font-medium text-[#60A5FA] hover:text-white transition-colors"
-            >
-              View Map
-            </a>
-            {authUser ? (
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+      {!hasWebsiteAccess ? (
+        hasEntered ? (
+          <AccessGate
+            whatsappNumber={whatsappNumber}
+            onVisitorAuthenticated={handleAuthenticated}
+            onOwnerAuthenticated={(token) => setAdminToken(token)}
+          />
+        ) : null
+      ) : (
+        <>
+          {/* Top Address Strip */}
+          <div className="border-b border-[#1E3A6E] bg-[#081226] text-white">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2 text-xs sm:px-6 lg:px-8">
+              <a
+                href="#location"
+                className="inline-flex items-center gap-2 font-medium text-[#E2E8F0] transition-colors hover:text-white"
               >
-                Account ({authUser.name.split(' ')[0]})
-              </button>
-            ) : (
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('login')}
-                  className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
+                <span>{COMPANY_ADDRESS}</span>
+              </a>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CBD5E1]">
+                <a
+                  href="#location"
+                  className="font-medium text-[#60A5FA] hover:text-white transition-colors"
                 >
-                  Sign In
-                </button>
-                <span aria-hidden="true" className="text-[#475569]">
-                  /
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('register')}
-                  className="font-semibold text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+                  View Map
+                </a>
+                {authUser ? (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('login')}
+                    className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+                  >
+                    Account ({authUser.name.split(' ')[0]})
+                  </button>
+                ) : adminToken ? (
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openStoreManager('prices')}
+                      className="font-semibold text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+                    >
+                      Owner Mode
+                    </button>
+                    <span aria-hidden="true" className="text-[#475569]">
+                      /
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAdminToken(null)}
+                      className="font-medium text-white hover:text-[#E04F00] transition-colors cursor-pointer"
+                    >
+                      Lock
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('login')}
+                      className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+                    >
+                      Sign In
+                    </button>
+                    <span aria-hidden="true" className="text-[#475569]">
+                      /
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('register')}
+                      className="font-semibold text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+                    >
+                      Create Account
+                    </button>
+                  </div>
+                )}
+                <a
+                  href={floatingWhatsAppHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-white hover:text-[#25D366] transition-colors"
                 >
-                  Create Account
-                </button>
+                  <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
+                  <span className="tabular-nums">{whatsappNumber || DEFAULT_WHATSAPP_NUMBER}</span>
+                </a>
               </div>
-            )}
-            <a
-              href={floatingWhatsAppHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-medium text-white hover:text-[#25D366] transition-colors"
-            >
-              <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
-              <span className="tabular-nums">{whatsappNumber || DEFAULT_WHATSAPP_NUMBER}</span>
-            </a>
+            </div>
           </div>
-        </div>
-      </div>
 
-      <Navbar
-        user={authUser}
-        onOpenAuth={openAuthModal}
-        onGetStarted={() => handleOpenGetStarted()}
-      />
+          <Navbar
+            user={authUser}
+            onOpenAuth={openAuthModal}
+            onGetStarted={() => handleOpenGetStarted()}
+          />
 
       <main>
         <HeroSection
@@ -461,11 +514,13 @@ export default function App() {
         isOpen={storeManagerOpen}
         initialTab={storeManagerTab}
         adminToken={adminToken}
+        requireVisitorLogin={requireVisitorLogin}
         laptops={allLaptops}
         prices={prices}
         onClose={() => setStoreManagerOpen(false)}
         onAdminAuthenticated={(token) => setAdminToken(token)}
         onAdminLogout={() => setAdminToken(null)}
+        onVisitorGateUpdated={(enabled) => setRequireVisitorLogin(enabled)}
         onPricesUpdated={(nextPrices) => setPrices((prev) => ({ ...prev, ...nextPrices }))}
         onPricesReset={() => {
           const customLaptopDefaults = Object.fromEntries(
@@ -502,6 +557,8 @@ export default function App() {
         onAuthenticated={handleAuthenticated}
         onLogout={handleLogout}
       />
+        </>
+      )}
       </div>
     </MotionConfig>
   );

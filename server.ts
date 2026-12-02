@@ -24,6 +24,8 @@ interface StoredUser {
   id: string;
   name: string;
   email: string;
+  phone: string;
+  phoneNormalized: string;
   passwordHash: string;
   createdAt: string;
 }
@@ -89,6 +91,7 @@ interface DataStore {
   trainingRegistrations: StoredTrainingRegistration[];
   deliveryRequests: StoredDeliveryRequest[];
   adminPasscodeHash: string | null;
+  requireVisitorLogin: boolean;
   customPrices: Record<string, string>;
   customLaptops: StoredLaptop[];
 }
@@ -97,11 +100,13 @@ interface PublicUser {
   id: string;
   name: string;
   email: string;
+  phone: string;
 }
 
 interface TokenPayload {
   sub: string;
   email: string;
+  phone?: string;
   name: string;
   role?: 'user' | 'admin';
   exp: number;
@@ -123,6 +128,7 @@ function readStore(): DataStore {
         trainingRegistrations: [],
         deliveryRequests: [],
         adminPasscodeHash: null,
+        requireVisitorLogin: true,
         customPrices: {},
         customLaptops: [],
       };
@@ -142,6 +148,10 @@ function readStore(): DataStore {
         : [],
       adminPasscodeHash:
         typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
+      requireVisitorLogin:
+        typeof parsed.requireVisitorLogin === 'boolean'
+          ? parsed.requireVisitorLogin
+          : true,
       customPrices:
         parsed.customPrices && typeof parsed.customPrices === 'object' && !Array.isArray(parsed.customPrices)
           ? parsed.customPrices
@@ -155,6 +165,7 @@ function readStore(): DataStore {
       trainingRegistrations: [],
       deliveryRequests: [],
       adminPasscodeHash: null,
+      requireVisitorLogin: true,
       customPrices: {},
       customLaptops: [],
     };
@@ -200,10 +211,19 @@ function timingSafeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('0')) {
+    return `234${digits.slice(1)}`;
+  }
+  return digits;
+}
+
 function signToken(user: PublicUser, role: 'user' | 'admin' = 'user'): string {
   const payload: TokenPayload = {
     sub: user.id,
     email: user.email,
+    phone: user.phone,
     name: user.name,
     role,
     exp: Date.now() + SESSION_TTL_MS,
@@ -237,7 +257,12 @@ function verifyTokenPayload(token: string): TokenPayload | null {
     const payload = JSON.parse(
       Buffer.from(encodedPayload, 'base64url').toString('utf8')
     ) as TokenPayload;
-    if (!payload.sub || !payload.email || !payload.name || typeof payload.exp !== 'number') {
+    if (
+      !payload.sub ||
+      typeof payload.email !== 'string' ||
+      !payload.name ||
+      typeof payload.exp !== 'number'
+    ) {
       return null;
     }
     if (Date.now() > payload.exp) {
@@ -262,7 +287,12 @@ function extractBearerPayload(req: Request): TokenPayload | null {
 function extractBearerUser(req: Request): PublicUser | null {
   const payload = extractBearerPayload(req);
   if (!payload) return null;
-  return { id: payload.sub, email: payload.email, name: payload.name };
+  return {
+    id: payload.sub,
+    email: payload.email,
+    phone: typeof payload.phone === 'string' ? payload.phone : '',
+    name: payload.name,
+  };
 }
 
 function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
@@ -281,7 +311,12 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
     res.status(401).json({ error: 'Owner passcode required to update store catalog.' });
     return;
   }
-  req.authUser = { id: payload.sub, email: payload.email, name: payload.name };
+  req.authUser = {
+    id: payload.sub,
+    email: payload.email,
+    phone: typeof payload.phone === 'string' ? payload.phone : '',
+    name: payload.name,
+  };
   next();
 }
 
@@ -344,14 +379,24 @@ async function startServer() {
     const body = req.body as Record<string, unknown>;
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
     const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const rawPassword = typeof body.password === 'string' ? body.password : '';
+    const phoneNormalized = rawPhone ? normalizePhone(rawPhone) : '';
 
     if (rawName.length < 2 || rawName.length > 80) {
       res.status(400).json({ error: 'Please enter your full name (2 to 80 characters).' });
       return;
     }
-    if (!EMAIL_PATTERN.test(rawEmail) || rawEmail.length > 120) {
+    if (!rawEmail && !rawPhone) {
+      res.status(400).json({ error: 'Please enter an email address or phone number.' });
+      return;
+    }
+    if (rawEmail && (!EMAIL_PATTERN.test(rawEmail) || rawEmail.length > 120)) {
       res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (rawPhone && (phoneNormalized.length < 7 || phoneNormalized.length > 15)) {
+      res.status(400).json({ error: 'Please enter a valid phone number (at least 7 digits).' });
       return;
     }
     if (rawPassword.length < 8 || rawPassword.length > 128) {
@@ -360,8 +405,17 @@ async function startServer() {
     }
 
     const store = readStore();
-    if (store.users.some((u) => u.email === rawEmail)) {
+    if (rawEmail && store.users.some((u) => u.email === rawEmail)) {
       res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+      return;
+    }
+    if (
+      phoneNormalized &&
+      store.users.some((u) => u.phoneNormalized && u.phoneNormalized === phoneNormalized)
+    ) {
+      res
+        .status(409)
+        .json({ error: 'An account with this phone number already exists. Please sign in.' });
       return;
     }
 
@@ -369,6 +423,8 @@ async function startServer() {
       id: crypto.randomUUID(),
       name: rawName,
       email: rawEmail,
+      phone: rawPhone,
+      phoneNormalized,
       passwordHash: hashPassword(rawPassword),
       createdAt: new Date().toISOString(),
     };
@@ -376,29 +432,66 @@ async function startServer() {
     store.users.push(newUser);
     writeStore(store);
 
-    const publicUser: PublicUser = { id: newUser.id, name: newUser.name, email: newUser.email };
+    const publicUser: PublicUser = {
+      id: newUser.id,
+      name: newUser.name,
+      email: newUser.email,
+      phone: newUser.phone,
+    };
     const token = signToken(publicUser, 'user');
     res.status(201).json({ token, user: publicUser });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
-    const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const rawIdentifier =
+      typeof body.identifier === 'string'
+        ? body.identifier.trim()
+        : typeof body.email === 'string'
+        ? body.email.trim()
+        : '';
     const rawPassword = typeof body.password === 'string' ? body.password : '';
 
-    if (!EMAIL_PATTERN.test(rawEmail) || !rawPassword) {
-      res.status(400).json({ error: 'Please enter both your email address and password.' });
+    if (!rawIdentifier || !rawPassword) {
+      res
+        .status(400)
+        .json({ error: 'Please enter your email or phone number and password.' });
       return;
     }
 
+    const isEmail = rawIdentifier.includes('@');
     const store = readStore();
-    const matched = store.users.find((u) => u.email === rawEmail);
+    let matched: StoredUser | undefined;
+
+    if (isEmail) {
+      const normalizedEmail = rawIdentifier.toLowerCase();
+      if (!EMAIL_PATTERN.test(normalizedEmail)) {
+        res.status(400).json({ error: 'Please enter a valid email address or phone number.' });
+        return;
+      }
+      matched = store.users.find((u) => u.email === normalizedEmail);
+    } else {
+      const normalizedPhone = normalizePhone(rawIdentifier);
+      if (normalizedPhone.length < 7) {
+        res.status(400).json({ error: 'Please enter a valid email address or phone number.' });
+        return;
+      }
+      matched = store.users.find(
+        (u) => u.phoneNormalized && u.phoneNormalized === normalizedPhone
+      );
+    }
+
     if (!matched || !verifyPassword(rawPassword, matched.passwordHash)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
+      res.status(401).json({ error: 'Invalid email/phone or password.' });
       return;
     }
 
-    const publicUser: PublicUser = { id: matched.id, name: matched.name, email: matched.email };
+    const publicUser: PublicUser = {
+      id: matched.id,
+      name: matched.name,
+      email: matched.email,
+      phone: matched.phone || '',
+    };
     const token = signToken(publicUser, 'user');
     res.json({ token, user: publicUser });
   });
@@ -407,9 +500,30 @@ async function startServer() {
     res.json({ user: req.authUser });
   });
 
-  // Public Catalog Endpoint (saved prices + newly added laptops)
-  app.get('/api/catalog', (_req: Request, res: Response) => {
+  app.get('/api/access-config', (_req: Request, res: Response) => {
     const store = readStore();
+    res.json({ requireVisitorLogin: store.requireVisitorLogin });
+  });
+
+  app.put('/api/admin/access-config', requireAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    if (typeof body.requireVisitorLogin !== 'boolean') {
+      res.status(400).json({ error: 'Invalid visitor login toggle value.' });
+      return;
+    }
+    const store = readStore();
+    store.requireVisitorLogin = body.requireVisitorLogin;
+    writeStore(store);
+    res.json({ requireVisitorLogin: store.requireVisitorLogin });
+  });
+
+  // Catalog Endpoint (requires authenticated visitor or owner when visitor gate is enabled)
+  app.get('/api/catalog', (req: Request, res: Response) => {
+    const store = readStore();
+    if (store.requireVisitorLogin && !extractBearerPayload(req)) {
+      res.status(401).json({ error: 'Please sign in first to view the catalog.' });
+      return;
+    }
     res.json({
       customPrices: store.customPrices,
       customLaptops: store.customLaptops,
@@ -445,7 +559,7 @@ async function startServer() {
     writeStore(store);
 
     const token = signToken(
-      { id: 'owner-admin', email: 'owner@mmtechsolution', name: 'Store Owner' },
+      { id: 'owner-admin', email: 'owner@mmtechsolution', phone: '', name: 'Store Owner' },
       'admin'
     );
     res.status(201).json({ token });
@@ -462,13 +576,13 @@ async function startServer() {
     const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
     const store = readStore();
 
-    if (envPasscode) {
-      if (!timingSafeCompareStrings(passcode, envPasscode)) {
+    if (store.adminPasscodeHash) {
+      if (!verifyPassword(passcode, store.adminPasscodeHash)) {
         res.status(401).json({ error: 'Invalid owner passcode.' });
         return;
       }
-    } else if (store.adminPasscodeHash) {
-      if (!verifyPassword(passcode, store.adminPasscodeHash)) {
+    } else if (envPasscode) {
+      if (!timingSafeCompareStrings(passcode, envPasscode)) {
         res.status(401).json({ error: 'Invalid owner passcode.' });
         return;
       }
@@ -478,10 +592,30 @@ async function startServer() {
     }
 
     const token = signToken(
-      { id: 'owner-admin', email: 'owner@mmtechsolution', name: 'Store Owner' },
+      { id: 'owner-admin', email: 'owner@mmtechsolution', phone: '', name: 'Store Owner' },
       'admin'
     );
     res.json({ token });
+  });
+
+  app.put('/api/admin/passcode', requireAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const newPasscode =
+      typeof body.newPasscode === 'string' ? body.newPasscode.trim() : '';
+    if (newPasscode.length < 6 || newPasscode.length > 128) {
+      res.status(400).json({ error: 'New passcode must be between 6 and 128 characters.' });
+      return;
+    }
+
+    const store = readStore();
+    store.adminPasscodeHash = hashPassword(newPasscode);
+    writeStore(store);
+
+    const token = signToken(
+      { id: 'owner-admin', email: 'owner@mmtechsolution', phone: '', name: 'Store Owner' },
+      'admin'
+    );
+    res.json({ ok: true, token });
   });
 
   // Owner Price & Laptop Catalog Management

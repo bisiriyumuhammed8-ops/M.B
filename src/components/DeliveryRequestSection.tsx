@@ -89,7 +89,12 @@ export function DeliveryRequestSection({
   useEffect(() => {
     if (authUser) {
       setRecipientName((prev) => prev || authUser.name);
-      setRecipientEmail((prev) => prev || authUser.email);
+      if (authUser.email) {
+        setRecipientEmail((prev) => prev || authUser.email);
+      }
+      if (authUser.phone) {
+        setRecipientPhone((prev) => prev || authUser.phone);
+      }
     }
   }, [authUser]);
 
@@ -373,7 +378,7 @@ export function DeliveryRequestSection({
                     </p>
                     {authUser && (
                       <p className="mt-2 text-xs font-medium text-[#2563EB]">
-                        Saved to your signed-in account ({authUser.email}).
+                        Saved to your signed-in account ({authUser.email || authUser.phone || authUser.name}).
                       </p>
                     )}
                   </div>

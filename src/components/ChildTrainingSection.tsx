@@ -48,7 +48,12 @@ export function ChildTrainingSection({
   useEffect(() => {
     if (authUser) {
       setParentName((prev) => prev || authUser.name);
-      setParentEmail((prev) => prev || authUser.email);
+      if (authUser.email) {
+        setParentEmail((prev) => prev || authUser.email);
+      }
+      if (authUser.phone) {
+        setParentPhone((prev) => prev || authUser.phone);
+      }
     }
   }, [authUser]);
 
@@ -298,7 +303,7 @@ export function ChildTrainingSection({
                     </p>
                     {authUser && (
                       <p className="mt-2 text-xs font-medium text-[#2563EB]">
-                        Saved to your signed-in parent account ({authUser.email}).
+                        Saved to your signed-in parent account ({authUser.email || authUser.phone || authUser.name}).
                       </p>
                     )}
                   </div>

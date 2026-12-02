@@ -26,11 +26,13 @@ interface StoreManagerModalProps {
   isOpen: boolean;
   initialTab?: 'prices' | 'add-laptop';
   adminToken: string | null;
+  requireVisitorLogin: boolean;
   laptops: LaptopModel[];
   prices: Record<string, string>;
   onClose: () => void;
   onAdminAuthenticated: (token: string) => void;
   onAdminLogout: () => void;
+  onVisitorGateUpdated: (enabled: boolean) => void;
   onPricesUpdated: (nextPrices: Record<string, string>) => void;
   onPricesReset: () => void;
   onLaptopAdded: (laptop: LaptopModel) => void;
@@ -41,11 +43,13 @@ export function StoreManagerModal({
   isOpen,
   initialTab = 'prices',
   adminToken,
+  requireVisitorLogin,
   laptops,
   prices,
   onClose,
   onAdminAuthenticated,
   onAdminLogout,
+  onVisitorGateUpdated,
   onPricesUpdated,
   onPricesReset,
   onLaptopAdded,
@@ -79,6 +83,15 @@ export function StoreManagerModal({
   const [addingLaptop, setAddingLaptop] = useState(false);
   const [laptopNotice, setLaptopNotice] = useState('');
   const [laptopError, setLaptopError] = useState('');
+  const [togglingGate, setTogglingGate] = useState(false);
+
+  // Change owner passcode state
+  const [showPasscodeForm, setShowPasscodeForm] = useState(false);
+  const [newOwnerPasscode, setNewOwnerPasscode] = useState('');
+  const [confirmNewOwnerPasscode, setConfirmNewOwnerPasscode] = useState('');
+  const [savingPasscode, setSavingPasscode] = useState(false);
+  const [passcodeNotice, setPasscodeNotice] = useState('');
+  const [passcodeError, setPasscodeError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -361,6 +374,79 @@ export function StoreManagerModal({
     }
   };
 
+  const handleToggleVisitorGate = async () => {
+    if (!adminToken || togglingGate) return;
+    setTogglingGate(true);
+    try {
+      const nextValue = !requireVisitorLogin;
+      const res = await fetch('/api/admin/access-config', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ requireVisitorLogin: nextValue }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { requireVisitorLogin?: boolean };
+        if (typeof data.requireVisitorLogin === 'boolean') {
+          onVisitorGateUpdated(data.requireVisitorLogin);
+        }
+      } else if (res.status === 401) {
+        onAdminLogout();
+      }
+    } catch {
+      // Ignore transient toggle errors
+    } finally {
+      setTogglingGate(false);
+    }
+  };
+
+  const handleChangeOwnerPasscode = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!adminToken) return;
+    setPasscodeError('');
+    setPasscodeNotice('');
+
+    const cleanNew = newOwnerPasscode.trim();
+    if (cleanNew.length < 6) {
+      setPasscodeError('New passcode must be at least 6 characters.');
+      return;
+    }
+    if (cleanNew !== confirmNewOwnerPasscode.trim()) {
+      setPasscodeError('New passcodes do not match.');
+      return;
+    }
+
+    setSavingPasscode(true);
+    try {
+      const res = await fetch('/api/admin/passcode', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ newPasscode: cleanNew }),
+      });
+      const data = (await res.json()) as { token?: string; error?: string };
+      if (!res.ok) {
+        if (res.status === 401) onAdminLogout();
+        setPasscodeError(data.error || 'Could not update passcode.');
+        return;
+      }
+      if (data.token) {
+        onAdminAuthenticated(data.token);
+      }
+      setNewOwnerPasscode('');
+      setConfirmNewOwnerPasscode('');
+      setPasscodeNotice('Owner passcode updated successfully.');
+    } catch {
+      setPasscodeError('Network error while updating owner passcode.');
+    } finally {
+      setSavingPasscode(false);
+    }
+  };
+
   const customLaptops = laptops.filter((item) => item.isCustom);
 
   return (
@@ -505,6 +591,92 @@ export function StoreManagerModal({
               </form>
             ) : (
               <div className="mt-6">
+                {/* Visitor Access Gate Toggle & Passcode Update (Owner Only) */}
+                <div className="mb-5 space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-[#081226]">
+                        Require Visitor Login Before Entering Website
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#475569]">
+                        {requireVisitorLogin
+                          ? 'Enabled: visitors must log in with email or phone. Store Owner enters directly.'
+                          : 'Disabled: anyone can browse the website without logging in first.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={togglingGate}
+                        onClick={handleToggleVisitorGate}
+                        className={`inline-flex min-h-[38px] items-center justify-center rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          requireVisitorLogin
+                            ? 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+                            : 'border border-slate-300 bg-white text-[#334155] hover:border-[#2563EB]'
+                        }`}
+                      >
+                        {togglingGate
+                          ? 'Saving...'
+                          : requireVisitorLogin
+                          ? 'Login Gate: ON'
+                          : 'Login Gate: OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPasscodeForm((prev) => !prev);
+                          setPasscodeError('');
+                          setPasscodeNotice('');
+                        }}
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                      >
+                        {showPasscodeForm ? 'Hide Passcode' : 'Change Passcode'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {showPasscodeForm && (
+                    <form
+                      onSubmit={handleChangeOwnerPasscode}
+                      className="border-t border-slate-200 pt-3 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="password"
+                          required
+                          value={newOwnerPasscode}
+                          onChange={(e) => setNewOwnerPasscode(e.target.value)}
+                          placeholder="New passcode (6+ characters)"
+                          aria-label="New owner passcode"
+                          className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <input
+                          type="password"
+                          required
+                          value={confirmNewOwnerPasscode}
+                          onChange={(e) => setConfirmNewOwnerPasscode(e.target.value)}
+                          placeholder="Confirm new passcode"
+                          aria-label="Confirm new owner passcode"
+                          className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                      </div>
+                      {passcodeError && (
+                        <p className="text-xs font-medium text-[#E04F00]">{passcodeError}</p>
+                      )}
+                      {passcodeNotice && (
+                        <p className="text-xs font-semibold text-[#2563EB]">{passcodeNotice}</p>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={savingPasscode}
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#081226] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1E3A6E] disabled:opacity-60 cursor-pointer"
+                      >
+                        {savingPasscode ? 'Updating...' : 'Save New Owner Passcode'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+
                 {/* Tabs */}
                 <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
                   <button

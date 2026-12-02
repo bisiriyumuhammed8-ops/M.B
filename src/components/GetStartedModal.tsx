@@ -50,7 +50,9 @@ export function GetStartedModal({
   useEffect(() => {
     if (authUser) {
       setFullName((prev) => prev || authUser.name);
-      setEmail((prev) => prev || authUser.email);
+      if (authUser.email) {
+        setEmail((prev) => prev || authUser.email);
+      }
     }
   }, [authUser]);
 
@@ -215,7 +217,7 @@ export function GetStartedModal({
                 </p>
                 {authUser && (
                   <p className="mt-2 text-xs font-medium text-[#2563EB]">
-                    Saved to your signed-in account ({authUser.email}).
+                    Saved to your signed-in account ({authUser.email || authUser.phone || authUser.name}).
                   </p>
                 )}
               </div>
