@@ -18,7 +18,7 @@ import {
   type LanguageCode,
 } from '../data/localeData';
 import { BRAND_NAME, COMPANY_LEGAL_NAME } from '../data/workstationData';
-import { safeFetchJson } from '../utils/network';
+import { cleanMobileInput, safeFetchJson, useNetworkReachable } from '../utils/network';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
 
@@ -103,9 +103,7 @@ export function AuthModal({
   const [canRetry, setCanRetry] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const isOnline = useNetworkReachable();
 
   const t = getAuthStrings(language);
   const activeCountry =
@@ -118,21 +116,6 @@ export function AuthModal({
       setCountryCode(matched.dialCode);
     }
   };
-
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      setCanRetry(false);
-    };
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -166,10 +149,10 @@ export function AuthModal({
     setCanRetry(false);
     setStatusNotice('');
 
-    const trimmedName = name.trim();
-    const trimmedIdentifier = identifier.trim();
-    const trimmedEmail = email.trim();
-    const trimmedPhone = phone.trim();
+    const trimmedName = cleanMobileInput(name);
+    const trimmedIdentifier = cleanMobileInput(identifier);
+    const trimmedEmail = cleanMobileInput(email).toLowerCase();
+    const trimmedPhone = cleanMobileInput(phone);
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (mode === 'login') {
@@ -587,6 +570,9 @@ export function AuthModal({
                           type="text"
                           required
                           autoComplete="username"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
                           placeholder={`name@example.com or ${activeCountry.examplePhone}`}
@@ -626,6 +612,9 @@ export function AuthModal({
                           id="auth-email"
                           type="email"
                           autoComplete="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="name@example.com"

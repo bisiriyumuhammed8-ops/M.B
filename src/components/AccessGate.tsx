@@ -24,7 +24,7 @@ import {
   COMPANY_LEGAL_NAME,
   DEFAULT_WHATSAPP_NUMBER,
 } from '../data/workstationData';
-import { safeFetchJson } from '../utils/network';
+import { cleanMobileInput, safeFetchJson, useNetworkReachable } from '../utils/network';
 import type { AuthUser } from './AuthModal';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
@@ -46,9 +46,7 @@ export function AccessGate({
   onOwnerAuthenticated,
 }: AccessGateProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'owner'>('login');
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const isOnline = useNetworkReachable();
 
   // Locale & country selection
   const [countryName, setCountryName] = useState('Nigeria');
@@ -82,19 +80,6 @@ export function AccessGate({
     if (params.has('owner') || window.location.hash === '#owner') {
       setMode('owner');
     }
-
-    const handleOnline = () => {
-      setIsOnline(true);
-      setCanRetry(false);
-    };
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
   }, []);
 
   useEffect(() => {
@@ -128,10 +113,10 @@ export function AccessGate({
     setError('');
     setCanRetry(false);
 
-    const trimmedName = name.trim();
-    const trimmedIdentifier = identifier.trim();
-    const trimmedEmail = email.trim();
-    const trimmedPhone = phone.trim();
+    const trimmedName = cleanMobileInput(name);
+    const trimmedIdentifier = cleanMobileInput(identifier);
+    const trimmedEmail = cleanMobileInput(email).toLowerCase();
+    const trimmedPhone = cleanMobileInput(phone);
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (mode === 'login') {
@@ -570,6 +555,9 @@ export function AccessGate({
                         type="text"
                         required
                         autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
                         placeholder={`name@example.com or ${activeCountry.examplePhone}`}
@@ -612,6 +600,9 @@ export function AccessGate({
                         id="gate-email"
                         type="email"
                         autoComplete="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="name@example.com"

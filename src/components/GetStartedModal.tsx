@@ -9,7 +9,7 @@ import {
   PRICING_TIERS,
   type LaptopModel,
 } from '../data/workstationData';
-import { safeFetchJson } from '../utils/network';
+import { safeFetchJson, useNetworkReachable } from '../utils/network';
 import type { AuthUser } from './AuthModal';
 import { EASE_SETTLE } from './MotionPrimitives';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -48,24 +48,7 @@ export function GetStartedModal({
   const [canRetry, setCanRetry] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      setCanRetry(false);
-    };
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
+  const isOnline = useNetworkReachable();
 
   useEffect(() => {
     if (authUser) {

@@ -23,16 +23,24 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
   const [fadingOut, setFadingOut] = useState(false);
 
   useEffect(() => {
+    let completed = false;
+    const finish = () => {
+      if (completed) return;
+      completed = true;
+      onComplete();
+    };
+
     if (shouldReduceMotion) {
       setProgress(100);
       setFadingOut(true);
-      const quickTimer = window.setTimeout(onComplete, 200);
+      const quickTimer = window.setTimeout(finish, 200);
       return () => window.clearTimeout(quickTimer);
     }
 
     const startTime = performance.now();
     const duration = 2400;
     let rafId = 0;
+    let fadeTimer = 0;
 
     const tick = (now: number) => {
       const elapsed = now - startTime;
@@ -44,7 +52,7 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
         rafId = window.requestAnimationFrame(tick);
       } else {
         setFadingOut(true);
-        window.setTimeout(onComplete, 340);
+        fadeTimer = window.setTimeout(finish, 340);
       }
     };
 
@@ -52,10 +60,18 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
     const phraseTimer = window.setInterval(() => {
       setPhraseIndex((prev) => (prev + 1) % LOADER_PHRASES.length);
     }, 820);
+    // Fallback in case a mobile browser throttles requestAnimationFrame
+    const safetyTimer = window.setTimeout(() => {
+      setProgress(100);
+      setFadingOut(true);
+      fadeTimer = window.setTimeout(finish, 250);
+    }, 2800);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearInterval(phraseTimer);
+      window.clearTimeout(safetyTimer);
+      window.clearTimeout(fadeTimer);
     };
   }, [onComplete, shouldReduceMotion]);
 
@@ -67,7 +83,7 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
       initial={{ opacity: 1 }}
       animate={{ opacity: fadingOut ? 0 : 1 }}
       transition={{ duration: 0.34, ease: EASE_SETTLE }}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#081226] bg-[radial-gradient(ellipse_at_top,_rgba(37,99,235,0.22),_transparent_60%)] px-6 text-white ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-[#081226] bg-[radial-gradient(ellipse_at_top,_rgba(37,99,235,0.22),_transparent_60%)] px-6 py-6 text-white ${
         fadingOut ? 'pointer-events-none' : ''
       }`}
     >

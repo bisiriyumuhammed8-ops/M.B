@@ -21,7 +21,7 @@ import {
   TRAINING_PROGRAMS,
   type LaptopModel,
 } from '../data/workstationData';
-import { safeFetchJson } from '../utils/network';
+import { safeFetchJson, useNetworkReachable } from '../utils/network';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
 
@@ -66,9 +66,7 @@ export function StoreManagerModal({
   const [authError, setAuthError] = useState('');
   const [authCanRetry, setAuthCanRetry] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const isOnline = useNetworkReachable();
 
   // Price editing draft state
   const [draftPrices, setDraftPrices] = useState<Record<string, string>>({});
@@ -102,23 +100,6 @@ export function StoreManagerModal({
   const [savingPasscode, setSavingPasscode] = useState(false);
   const [passcodeNotice, setPasscodeNotice] = useState('');
   const [passcodeError, setPasscodeError] = useState('');
-
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      setAuthCanRetry(false);
-      setPriceCanRetry(false);
-      setLaptopCanRetry(false);
-    };
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isOpen) return;

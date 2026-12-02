@@ -411,18 +411,28 @@ function detectImageExtension(buffer: Buffer, declaredMime: string): 'png' | 'jp
   return null;
 }
 
+function stripInvisibleChars(value: string): string {
+  return value.replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '').trim();
+}
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use('/api/admin/uploads', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '64kb' }));
 
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
   app.post('/api/auth/register', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
-    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
-    const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const rawName = typeof body.name === 'string' ? stripInvisibleChars(body.name) : '';
+    const rawEmail = typeof body.email === 'string' ? stripInvisibleChars(body.email).toLowerCase() : '';
+    const rawPhone = typeof body.phone === 'string' ? stripInvisibleChars(body.phone) : '';
     const rawCountry =
       typeof body.country === 'string' && body.country.trim()
         ? body.country.trim().slice(0, 80)
@@ -509,9 +519,9 @@ async function startServer() {
     const body = req.body as Record<string, unknown>;
     const rawIdentifier =
       typeof body.identifier === 'string'
-        ? body.identifier.trim()
+        ? stripInvisibleChars(body.identifier)
         : typeof body.email === 'string'
-        ? body.email.trim()
+        ? stripInvisibleChars(body.email)
         : '';
     const rawCountry =
       typeof body.country === 'string' && body.country.trim()
