@@ -77,6 +77,7 @@ interface AuthModalProps {
   onClose: () => void;
   onLanguageChange: (lang: LanguageCode) => void;
   onAuthenticated: (token: string, user: AuthUser) => void;
+  onRefreshRecords?: () => void;
   onLogout: () => void;
 }
 
@@ -96,6 +97,7 @@ export function AuthModal({
   onClose,
   onLanguageChange,
   onAuthenticated,
+  onRefreshRecords,
   onLogout,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
@@ -345,17 +347,55 @@ export function AuthModal({
                   </div>
                 )}
 
-                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2563EB]/10 text-[#2563EB]">
-                    <UserCheck className="h-5 w-5" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2563EB]/10 text-[#2563EB]">
+                      <UserCheck className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#081226]">
+                        {user.name}
+                      </p>
+                      <p className="break-words text-xs text-[#64748B]">
+                        {[user.email, user.phone, user.country].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#081226]">
-                      {user.name}
+                  {onRefreshRecords && (
+                    <button
+                      type="button"
+                      onClick={onRefreshRecords}
+                      disabled={loadingRecords}
+                      aria-label="Refresh saved records"
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 text-[#2563EB] ${loadingRecords ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{loadingRecords ? 'Syncing' : 'Refresh'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                    <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                      {loadingRecords ? '—' : trainingRegistrations.length}
                     </p>
-                    <p className="break-words text-xs text-[#64748B]">
-                      {[user.email, user.phone, user.country].filter(Boolean).join(' · ')}
+                    <p className="text-[11px] font-medium text-[#64748B]">Training</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                    <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                      {loadingRecords ? '—' : inquiries.length}
                     </p>
+                    <p className="text-[11px] font-medium text-[#64748B]">Hardware</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                    <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                      {loadingRecords ? '—' : deliveryRequests.length}
+                    </p>
+                    <p className="text-[11px] font-medium text-[#64748B]">Delivery</p>
                   </div>
                 </div>
 
@@ -605,7 +645,7 @@ export function AuthModal({
                             setIdentifier(e.target.value);
                             syncCountryFromDialInput(e.target.value);
                           }}
-                          placeholder={`name@example.com or ${activeCountry.examplePhone}`}
+                          placeholder={`you@example.com or ${activeCountry.examplePhone}`}
                           className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
@@ -626,7 +666,7 @@ export function AuthModal({
                           autoComplete="name"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder="Amina Bello"
+                          placeholder="Enter your full name"
                           className="mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
@@ -648,7 +688,7 @@ export function AuthModal({
                           spellCheck={false}
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          placeholder="name@example.com"
+                          placeholder="you@example.com"
                           className="mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>

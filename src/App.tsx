@@ -64,7 +64,7 @@ export default function App() {
   const [previewSystemId, setPreviewSystemId] = useState<string | null>(null);
 
   const [storeManagerOpen, setStoreManagerOpen] = useState(false);
-  const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop'>('prices');
+  const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop' | 'orders'>('prices');
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [requireVisitorLogin, setRequireVisitorLogin] = useState(true);
   const [language, setLanguage] = useState<LanguageCode>('en');
@@ -246,7 +246,7 @@ export default function App() {
     }
   };
 
-  const openStoreManager = (tab: 'prices' | 'add-laptop' = 'prices') => {
+  const openStoreManager = (tab: 'prices' | 'add-laptop' | 'orders' = 'prices') => {
     setStoreManagerTab(tab);
     setStoreManagerOpen(true);
   };
@@ -574,6 +574,11 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onLanguageChange={setLanguage}
         onAuthenticated={handleAuthenticated}
+        onRefreshRecords={() => {
+          if (authToken) {
+            void fetchAccountRecords(authToken);
+          }
+        }}
         onLogout={handleLogout}
       />
         </>

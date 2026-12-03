@@ -767,3 +767,52 @@ export async function createDeliveryRequest(
     .collection<StoredDeliveryRequest>('deliveryRequests')
     .insertOne({ ...deliveryRequest });
 }
+
+export interface AdminRecordsSummary {
+  totalUsers: number;
+  inquiries: StoredInquiry[];
+  trainingRegistrations: StoredTrainingRegistration[];
+  deliveryRequests: StoredDeliveryRequest[];
+}
+
+export async function getAdminRecordsSummary(): Promise<AdminRecordsSummary> {
+  const db = await getMongoDb();
+  if (!db) {
+    const store = readLocalStore();
+    return {
+      totalUsers: store.users.length,
+      inquiries: [...store.inquiries].slice(-50).reverse(),
+      trainingRegistrations: [...store.trainingRegistrations].slice(-50).reverse(),
+      deliveryRequests: [...store.deliveryRequests].slice(-50).reverse(),
+    };
+  }
+
+  const [totalUsers, inquiries, trainingRegistrations, deliveryRequests] = await Promise.all([
+    db.collection<StoredUser>('users').countDocuments(),
+    db
+      .collection<StoredInquiry>('inquiries')
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray(),
+    db
+      .collection<StoredTrainingRegistration>('trainingRegistrations')
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray(),
+    db
+      .collection<StoredDeliveryRequest>('deliveryRequests')
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray(),
+  ]);
+
+  return {
+    totalUsers,
+    inquiries,
+    trainingRegistrations,
+    deliveryRequests,
+  };
+}

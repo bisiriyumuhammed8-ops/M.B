@@ -285,13 +285,15 @@ export function GetStartedModal({
                     </option>
                   ))}
                 </optgroup>
-                <optgroup label="Engineering Laptops">
-                  {laptops.map((laptop) => (
-                    <option key={laptop.id} value={laptop.id}>
-                      {laptop.name} — {prices[laptop.id] || laptop.defaultPrice}
-                    </option>
-                  ))}
-                </optgroup>
+                {laptops.length > 0 && (
+                  <optgroup label="Engineering Laptops">
+                    {laptops.map((laptop) => (
+                      <option key={laptop.id} value={laptop.id}>
+                        {laptop.name} — {prices[laptop.id] || laptop.defaultPrice}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
 
               {/* Selected System Picture Preview */}
@@ -341,7 +343,7 @@ export function GetStartedModal({
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Jordan Ellis"
+                placeholder="Enter your full name"
                 className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
               />
             </div>
@@ -359,7 +361,7 @@ export function GetStartedModal({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="jordan@engineering-lab.com"
+                placeholder="you@company.com"
                 className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
               />
             </div>

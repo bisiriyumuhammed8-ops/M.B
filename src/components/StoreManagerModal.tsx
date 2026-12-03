@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardList,
   Eye,
   EyeOff,
   ImagePlus,
@@ -14,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   BRAND_NAME,
   PRICING_TIERS,
@@ -25,9 +26,54 @@ import { cleanMobileInput, safeFetchJson, useNetworkReachable } from '../utils/n
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
 
+interface AdminInquiryRecord {
+  id: string;
+  contactName: string;
+  contactEmail: string;
+  selectionName: string;
+  priceDisplay: string;
+  notes: string;
+  createdAt: string;
+}
+
+interface AdminTrainingRecord {
+  id: string;
+  parentName: string;
+  parentEmail: string;
+  parentPhone: string;
+  childName: string;
+  childAge: number;
+  program: string;
+  schedule: string;
+  notes: string;
+  createdAt: string;
+}
+
+interface AdminDeliveryRecord {
+  id: string;
+  recipientName: string;
+  recipientEmail: string;
+  recipientPhone: string;
+  itemName: string;
+  quantity: number;
+  deliveryZone: string;
+  deliveryFee: string;
+  deliveryAddress: string;
+  preferredWindow: string;
+  notes: string;
+  createdAt: string;
+}
+
+interface AdminRecordsData {
+  totalUsers: number;
+  inquiries: AdminInquiryRecord[];
+  trainingRegistrations: AdminTrainingRecord[];
+  deliveryRequests: AdminDeliveryRecord[];
+}
+
 interface StoreManagerModalProps {
   isOpen: boolean;
-  initialTab?: 'prices' | 'add-laptop';
+  initialTab?: 'prices' | 'add-laptop' | 'orders';
   adminToken: string | null;
   requireVisitorLogin: boolean;
   laptops: LaptopModel[];
@@ -58,7 +104,7 @@ export function StoreManagerModal({
   onLaptopAdded,
   onLaptopDeleted,
 }: StoreManagerModalProps) {
-  const [activeTab, setActiveTab] = useState<'prices' | 'add-laptop'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'prices' | 'add-laptop' | 'orders'>(initialTab);
   const [adminConfigured, setAdminConfigured] = useState<boolean | null>(null);
   const [passcode, setPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
@@ -67,6 +113,11 @@ export function StoreManagerModal({
   const [authCanRetry, setAuthCanRetry] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const isOnline = useNetworkReachable();
+
+  // Live database records state
+  const [adminRecords, setAdminRecords] = useState<AdminRecordsData | null>(null);
+  const [loadingAdminRecords, setLoadingAdminRecords] = useState(false);
+  const [adminRecordsError, setAdminRecordsError] = useState('');
 
   // Price editing draft state
   const [draftPrices, setDraftPrices] = useState<Record<string, string>>({});
@@ -77,8 +128,8 @@ export function StoreManagerModal({
 
   // Add new laptop state
   const [laptopName, setLaptopName] = useState('');
-  const [laptopCategory, setLaptopCategory] = useState('HP Business Laptop');
-  const [laptopPrice, setLaptopPrice] = useState('₦');
+  const [laptopCategory, setLaptopCategory] = useState('');
+  const [laptopPrice, setLaptopPrice] = useState('');
   const [laptopSummary, setLaptopSummary] = useState('');
   const [spec1, setSpec1] = useState('');
   const [spec2, setSpec2] = useState('');
@@ -101,6 +152,37 @@ export function StoreManagerModal({
   const [passcodeNotice, setPasscodeNotice] = useState('');
   const [passcodeError, setPasscodeError] = useState('');
 
+  const fetchAdminRecords = useCallback(async (token: string) => {
+    setLoadingAdminRecords(true);
+    setAdminRecordsError('');
+    const res = await safeFetchJson<AdminRecordsData & { error?: string }>(
+      '/api/admin/records',
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    setLoadingAdminRecords(false);
+
+    if (!res.ok || !res.data) {
+      if (res.status === 401) {
+        onAdminLogout();
+      }
+      setAdminRecordsError(res.error || 'Could not load live store activity.');
+      return;
+    }
+
+    setAdminRecords({
+      totalUsers: typeof res.data.totalUsers === 'number' ? res.data.totalUsers : 0,
+      inquiries: Array.isArray(res.data.inquiries) ? res.data.inquiries : [],
+      trainingRegistrations: Array.isArray(res.data.trainingRegistrations)
+        ? res.data.trainingRegistrations
+        : [],
+      deliveryRequests: Array.isArray(res.data.deliveryRequests)
+        ? res.data.deliveryRequests
+        : [],
+    });
+  }, [onAdminLogout]);
+
   useEffect(() => {
     if (!isOpen) return;
     setActiveTab(initialTab);
@@ -116,6 +198,7 @@ export function StoreManagerModal({
     setGateError('');
 
     if (!adminToken) {
+      setAdminRecords(null);
       void safeFetchJson<{ configured?: boolean; error?: string }>(
         '/api/admin/status'
       ).then((res) => {
@@ -125,8 +208,10 @@ export function StoreManagerModal({
           setAdminConfigured(true);
         }
       });
+    } else {
+      void fetchAdminRecords(adminToken);
     }
-  }, [isOpen, initialTab, prices, adminToken]);
+  }, [isOpen, initialTab, prices, adminToken, fetchAdminRecords]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -323,8 +408,12 @@ export function StoreManagerModal({
       setLaptopError('Please enter the laptop model name.');
       return;
     }
+    if (cleanCategory.length < 2) {
+      setLaptopError('Please enter the laptop brand or category.');
+      return;
+    }
     if (!cleanPrice || cleanPrice === '₦') {
-      setLaptopError('Please enter the laptop price (for example ₦580,000).');
+      setLaptopError('Please enter the laptop price.');
       return;
     }
     if (!cleanImage) {
@@ -371,7 +460,8 @@ export function StoreManagerModal({
 
     onLaptopAdded(res.data.laptop);
     setLaptopName('');
-    setLaptopPrice('₦');
+    setLaptopCategory('');
+    setLaptopPrice('');
     setLaptopSummary('');
     setSpec1('');
     setSpec2('');
@@ -514,7 +604,7 @@ export function StoreManagerModal({
                     className="truncate text-lg font-bold text-[#081226] sm:text-2xl sm:whitespace-normal"
                   >
                     {adminToken
-                      ? 'Update Prices & Add Laptops'
+                      ? 'Store Owner Dashboard'
                       : adminConfigured === false
                       ? 'Set Owner Passcode'
                       : 'Owner Unlock'}
@@ -764,7 +854,7 @@ export function StoreManagerModal({
                 </div>
 
                 {/* Tabs */}
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
                   <button
                     type="button"
                     onClick={() => setActiveTab('prices')}
@@ -774,7 +864,7 @@ export function StoreManagerModal({
                         : 'text-[#475569] hover:text-[#081226]'
                     }`}
                   >
-                    Edit All Prices
+                    Edit Prices
                   </button>
                   <button
                     type="button"
@@ -785,7 +875,23 @@ export function StoreManagerModal({
                         : 'text-[#475569] hover:text-[#081226]'
                     }`}
                   >
-                    Add New Laptop
+                    Add Laptop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('orders');
+                      if (adminToken) {
+                        void fetchAdminRecords(adminToken);
+                      }
+                    }}
+                    className={`min-h-[44px] rounded-lg px-2 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer truncate ${
+                      activeTab === 'orders'
+                        ? 'bg-[#081226] text-white'
+                        : 'text-[#475569] hover:text-[#081226]'
+                    }`}
+                  >
+                    Orders &amp; Activity
                   </button>
                 </div>
 
@@ -793,35 +899,41 @@ export function StoreManagerModal({
                   <form onSubmit={handleSaveAllPrices} className="mt-5 space-y-6">
                     <div>
                       <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
-                        Laptops
+                        Laptops ({laptops.length})
                       </h3>
-                      <div className="mt-2.5 space-y-2.5">
-                        {laptops.map((laptop) => (
-                          <div
-                            key={laptop.id}
-                            className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-[#081226]">
-                                {laptop.name}
-                              </p>
-                              <p className="text-xs text-[#64748B]">{laptop.category}</p>
+                      {laptops.length === 0 ? (
+                        <p className="mt-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs sm:text-sm text-[#475569]">
+                          No laptops published yet. Add a laptop in the Add Laptop tab to manage its live price here.
+                        </p>
+                      ) : (
+                        <div className="mt-2.5 space-y-2.5">
+                          {laptops.map((laptop) => (
+                            <div
+                              key={laptop.id}
+                              className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-[#081226]">
+                                  {laptop.name}
+                                </p>
+                                <p className="text-xs text-[#64748B]">{laptop.category}</p>
+                              </div>
+                              <input
+                                type="text"
+                                aria-label={`Price for ${laptop.name}`}
+                                value={draftPrices[laptop.id] ?? laptop.defaultPrice}
+                                onChange={(e) =>
+                                  setDraftPrices((prev) => ({
+                                    ...prev,
+                                    [laptop.id]: e.target.value,
+                                  }))
+                                }
+                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-base sm:text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
+                              />
                             </div>
-                            <input
-                              type="text"
-                              aria-label={`Price for ${laptop.name}`}
-                              value={draftPrices[laptop.id] ?? laptop.defaultPrice}
-                              onChange={(e) =>
-                                setDraftPrices((prev) => ({
-                                  ...prev,
-                                  [laptop.id]: e.target.value,
-                                }))
-                              }
-                              className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-base sm:text-sm font-bold text-[#081226] tabular-nums focus:border-[#2563EB] focus:outline-none sm:w-44"
-                            />
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -940,7 +1052,7 @@ export function StoreManagerModal({
                       </button>
                     </div>
                   </form>
-                ) : (
+                ) : activeTab === 'add-laptop' ? (
                   <div className="mt-5 space-y-6">
                     <form onSubmit={handleAddLaptop} noValidate className="space-y-4">
                       {/* Photo Upload or URL */}
@@ -1004,8 +1116,8 @@ export function StoreManagerModal({
                             required
                             value={laptopName}
                             onChange={(e) => setLaptopName(e.target.value)}
-                            placeholder="e.g. HP EliteBook 840 G11"
-                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                            placeholder="Enter laptop model name"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
 
@@ -1022,8 +1134,8 @@ export function StoreManagerModal({
                             required
                             value={laptopPrice}
                             onChange={(e) => setLaptopPrice(e.target.value)}
-                            placeholder="₦580,000"
-                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm font-bold text-[#0F172A] tabular-nums focus:border-[#2563EB] focus:outline-none"
+                            placeholder="Enter price (₦)"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm font-bold text-[#0F172A] tabular-nums placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1042,8 +1154,8 @@ export function StoreManagerModal({
                             required
                             value={laptopCategory}
                             onChange={(e) => setLaptopCategory(e.target.value)}
-                            placeholder="e.g. HP Business Laptop"
-                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                            placeholder="Enter brand or category"
+                            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
 
@@ -1071,8 +1183,8 @@ export function StoreManagerModal({
                           required
                           value={laptopSummary}
                           onChange={(e) => setLaptopSummary(e.target.value)}
-                          placeholder="Brand new sealed laptop ready for engineering, office work, and coding."
-                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          placeholder="Describe the laptop condition, use case, and key features"
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                         />
                       </div>
 
@@ -1084,22 +1196,22 @@ export function StoreManagerModal({
                           type="text"
                           value={spec1}
                           onChange={(e) => setSpec1(e.target.value)}
-                          placeholder='e.g. 14" FHD+ anti-glare display, Intel Core Ultra 7'
-                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          placeholder="Specification 1 (display & processor)"
+                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                         />
                         <input
                           type="text"
                           value={spec2}
                           onChange={(e) => setSpec2(e.target.value)}
-                          placeholder="e.g. 16GB DDR5 RAM & 1TB NVMe SSD"
-                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          placeholder="Specification 2 (RAM & storage)"
+                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                         />
                         <input
                           type="text"
                           value={spec3}
                           onChange={(e) => setSpec3(e.target.value)}
-                          placeholder="e.g. Brand new in box with 1-year warranty"
-                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          placeholder="Specification 3 (condition & warranty)"
+                          className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                         />
                       </div>
 
@@ -1142,11 +1254,15 @@ export function StoreManagerModal({
                       </button>
                     </form>
 
-                    {customLaptops.length > 0 && (
-                      <div className="border-t border-slate-200 pt-5">
-                        <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
-                          Your Added Laptops ({customLaptops.length})
-                        </h3>
+                    <div className="border-t border-slate-200 pt-5">
+                      <h3 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Published Laptops ({customLaptops.length})
+                      </h3>
+                      {customLaptops.length === 0 ? (
+                        <p className="mt-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs sm:text-sm text-[#475569]">
+                          No laptops published yet. Added laptops will appear here for live management.
+                        </p>
+                      ) : (
                         <ul className="mt-3 space-y-2.5">
                           {customLaptops.map((item) => (
                             <li
@@ -1181,8 +1297,200 @@ export function StoreManagerModal({
                             </li>
                           ))}
                         </ul>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-5 space-y-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <ClipboardList className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+                        <h3 className="text-xs font-semibold tracking-wide text-[#081226] uppercase">
+                          Live Database Records
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (adminToken) {
+                            void fetchAdminRecords(adminToken);
+                          }
+                        }}
+                        disabled={loadingAdminRecords}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] disabled:opacity-60 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 text-[#2563EB] ${loadingAdminRecords ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{loadingAdminRecords ? 'Loading...' : 'Refresh'}</span>
+                      </button>
+                    </div>
+
+                    {adminRecordsError && (
+                      <div
+                        role="alert"
+                        className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-medium text-orange-900"
+                      >
+                        <AlertCircle className="h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
+                        <span>{adminRecordsError}</span>
                       </div>
                     )}
+
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                        <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                          {adminRecords ? adminRecords.totalUsers : loadingAdminRecords ? '—' : 0}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#64748B]">Registered Buyers</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                        <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                          {adminRecords ? adminRecords.inquiries.length : loadingAdminRecords ? '—' : 0}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#64748B]">Hardware Inquiries</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                        <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                          {adminRecords
+                            ? adminRecords.trainingRegistrations.length
+                            : loadingAdminRecords
+                            ? '—'
+                            : 0}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#64748B]">Child Training</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                        <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
+                          {adminRecords
+                            ? adminRecords.deliveryRequests.length
+                            : loadingAdminRecords
+                            ? '—'
+                            : 0}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#64748B]">Delivery Requests</p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Hardware &amp; Laptop Inquiries
+                      </h4>
+                      {loadingAdminRecords && !adminRecords ? (
+                        <p className="mt-2 text-xs text-[#64748B]">Loading inquiries...</p>
+                      ) : !adminRecords || adminRecords.inquiries.length === 0 ? (
+                        <p className="mt-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs sm:text-sm text-[#475569]">
+                          No hardware inquiries submitted yet.
+                        </p>
+                      ) : (
+                        <ul className="mt-2 space-y-2.5">
+                          {adminRecords.inquiries.map((inq) => (
+                            <li
+                              key={inq.id}
+                              className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-sm font-semibold text-[#081226]">
+                                  {inq.selectionName}
+                                </p>
+                                <span className="font-mono text-xs font-semibold text-[#2563EB] tabular-nums">
+                                  {inq.priceDisplay}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-medium text-[#334155]">
+                                {inq.contactName} · {inq.contactEmail}
+                              </p>
+                              {inq.notes && (
+                                <p className="mt-1 text-xs text-[#475569]">{inq.notes}</p>
+                              )}
+                              <p className="mt-1.5 text-[11px] text-[#64748B]">
+                                {new Date(inq.createdAt).toLocaleString()}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Child Computer Training Registrations
+                      </h4>
+                      {loadingAdminRecords && !adminRecords ? (
+                        <p className="mt-2 text-xs text-[#64748B]">Loading registrations...</p>
+                      ) : !adminRecords || adminRecords.trainingRegistrations.length === 0 ? (
+                        <p className="mt-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs sm:text-sm text-[#475569]">
+                          No child training registrations submitted yet.
+                        </p>
+                      ) : (
+                        <ul className="mt-2 space-y-2.5">
+                          {adminRecords.trainingRegistrations.map((reg) => (
+                            <li
+                              key={reg.id}
+                              className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-sm font-semibold text-[#081226]">
+                                  {reg.childName} (Age {reg.childAge})
+                                </p>
+                                <span className="text-xs font-medium text-[#2563EB]">
+                                  {reg.schedule}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-medium text-[#334155]">
+                                {reg.program}
+                              </p>
+                              <p className="mt-1 text-xs text-[#475569]">
+                                Parent: {reg.parentName} · {reg.parentPhone} · {reg.parentEmail}
+                              </p>
+                              <p className="mt-1.5 text-[11px] text-[#64748B]">
+                                {new Date(reg.createdAt).toLocaleString()}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                        Delivery Requests
+                      </h4>
+                      {loadingAdminRecords && !adminRecords ? (
+                        <p className="mt-2 text-xs text-[#64748B]">Loading delivery requests...</p>
+                      ) : !adminRecords || adminRecords.deliveryRequests.length === 0 ? (
+                        <p className="mt-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs sm:text-sm text-[#475569]">
+                          No delivery requests submitted yet.
+                        </p>
+                      ) : (
+                        <ul className="mt-2 space-y-2.5">
+                          {adminRecords.deliveryRequests.map((reqItem) => (
+                            <li
+                              key={reqItem.id}
+                              className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-sm font-semibold text-[#081226]">
+                                  {reqItem.quantity}x {reqItem.itemName}
+                                </p>
+                                <span className="font-mono text-xs font-semibold text-[#2563EB] tabular-nums">
+                                  {reqItem.deliveryFee}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-medium text-[#334155]">
+                                {reqItem.recipientName} · {reqItem.recipientPhone}
+                              </p>
+                              <p className="mt-1 text-xs text-[#475569]">
+                                {reqItem.deliveryZone} · {reqItem.deliveryAddress} ({reqItem.preferredWindow})
+                              </p>
+                              <p className="mt-1.5 text-[11px] text-[#64748B]">
+                                {new Date(reqItem.createdAt).toLocaleString()}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

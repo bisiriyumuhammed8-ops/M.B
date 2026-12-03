@@ -144,72 +144,7 @@ export const SYSTEM_HIGHLIGHTS = [
   },
 ] as const;
 
-export const LAPTOP_MODELS: LaptopModel[] = [
-  {
-    id: 'hp-zbook-studio',
-    name: 'HP ZBook Studio G10',
-    category: 'HP Mobile Workstation',
-    image: '/src/assets/images/hp_zbook_laptop_1796043058923.jpg',
-    imageAlt:
-      'HP ZBook Studio G10 silver aluminum laptop displaying 3D CAD engineering model on a clean studio desk',
-    defaultPrice: '₦450,000',
-    summary:
-      'Precision HP mobile workstation built for 3D mechanical CAD, hardware simulation, and heavy engineering workloads.',
-    specs: [
-      '16" anti-glare DreamColor reference display',
-      'NVIDIA RTX workstation graphics & Intel Core i9',
-      'Dual Thunderbolt 4, USB-A & full-size SD reader',
-    ],
-  },
-  {
-    id: 'dell-precision-5680',
-    name: 'Dell Precision 5680',
-    category: 'Dell Engineering Laptop',
-    image: '/src/assets/images/dell_precision_laptop_1796043058207.jpg',
-    imageAlt:
-      'Dell Precision 5680 aluminum and carbon-fiber laptop displaying systems programming code and PCB layout',
-    defaultPrice: '₦520,000',
-    summary:
-      'Compact Dell engineering laptop with InfinityEdge display tuned for multi-layer PCB routing and systems coding.',
-    specs: [
-      '16" UHD+ thin-bezel engineering display',
-      'ECC / high-bandwidth DDR5 memory & NVMe RAID',
-      'Carbon-fiber palmrest & dual USB-C Thunderbolt',
-    ],
-  },
-  {
-    id: 'lenovo-thinkpad-x1',
-    name: 'Lenovo ThinkPad X1 Carbon',
-    category: 'Lenovo Systems & Network',
-    image: '/src/assets/images/lenovo_thinkpad_laptop_1796043057963.jpg',
-    imageAlt:
-      'Lenovo ThinkPad X1 Carbon matte black laptop with red TrackPoint displaying network topology and Linux terminal',
-    defaultPrice: '₦340,000',
-    summary:
-      'Durable carbon-fiber Lenovo ThinkPad favored by Linux systems engineers, network administrators, and field developers.',
-    specs: [
-      '14" matte anti-glare IPS display & TrackPoint keyboard',
-      'Linux-certified hardware with Intel vPro management',
-      'USB-A, HDMI 2.1 & dual Thunderbolt 4 ports',
-    ],
-  },
-  {
-    id: 'apple-macbook-pro-16',
-    name: 'Apple MacBook Pro 16',
-    category: 'Apple Developer Workstation',
-    image: '/src/assets/images/apple_macbook_pro_1796043060213.jpg',
-    imageAlt:
-      'Apple MacBook Pro 16 Space Black laptop displaying code editor and system performance metrics',
-    defaultPrice: '₦680,000',
-    summary:
-      'High-efficiency Apple Silicon workstation laptop for full-stack development, compiling, and portable studio workflows.',
-    specs: [
-      '16.2" Liquid Retina XDR calibrated display',
-      'Unified high-memory Apple Silicon architecture',
-      'MagSafe 3, HDMI, SDXC & three Thunderbolt ports',
-    ],
-  },
-];
+export const LAPTOP_MODELS: LaptopModel[] = [];
 
 export const TRAINING_PROGRAMS: TrainingProgram[] = [
   {

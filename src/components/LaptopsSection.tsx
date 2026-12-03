@@ -73,120 +73,161 @@ export function LaptopsSection({
           )}
         </RevealBlock>
 
-        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
-          {laptops.map((laptop, index) => {
-            const currentPrice = prices[laptop.id] ?? laptop.defaultPrice;
-            const hasFailed = Boolean(failedImages[laptop.id]);
-            const whatsappHref = buildWhatsAppUrl(
-              whatsappNumber,
-              `Hello ${BRAND_NAME}! I am interested in the ${laptop.name} (${currentPrice || '[Price]'}). Can you share availability and specs?`
-            );
+        {laptops.length === 0 ? (
+          <div className="mt-10 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[#2563EB]/25 bg-[#EFF6FF] text-[#2563EB]">
+              <Laptop className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h3 className="mt-4 text-lg font-semibold text-[#081226]">
+              No Laptops Published Yet
+            </h3>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[#475569]">
+              {isOwner
+                ? 'Your live laptop catalog is currently empty. Add your real laptops in Store Manager to show them to buyers.'
+                : `Live laptop listings are published directly by the store owner. Check back soon or message ${BRAND_NAME} on WhatsApp for available stock.`}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenStoreManager('add-laptop')}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1D4ED8] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Add First Laptop</span>
+                </button>
+              ) : (
+                <a
+                  href={buildWhatsAppUrl(
+                    whatsappNumber,
+                    `Hello ${BRAND_NAME}! Please share your currently available laptops and prices.`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1EBE5D]"
+                >
+                  <WhatsAppIcon className="h-4 w-4" />
+                  <span>Ask on WhatsApp</span>
+                </a>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
+            {laptops.map((laptop, index) => {
+              const currentPrice = prices[laptop.id] ?? laptop.defaultPrice;
+              const hasFailed = Boolean(failedImages[laptop.id]);
+              const whatsappHref = buildWhatsAppUrl(
+                whatsappNumber,
+                `Hello ${BRAND_NAME}! I am interested in the ${laptop.name} (${currentPrice || '[Price]'}). Can you share availability and specs?`
+              );
 
-            return (
-              <StaggerCard key={laptop.id} index={index} className="flex">
-                <article className="group flex w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC] transition-[transform,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:border-[#2563EB]/60 hover:shadow-md">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => onPreviewLaptop(laptop)}
-                      aria-label={`View full picture of ${laptop.name}`}
-                      className="relative block aspect-[4/3] w-full overflow-hidden border-b border-slate-200 bg-[#081226] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
-                    >
-                      {!hasFailed ? (
-                        <img
-                          src={laptop.image}
-                          alt={laptop.imageAlt}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedImages((prev) => ({ ...prev, [laptop.id]: true }))
-                          }
-                          className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#0E1D3B] via-[#12254B] to-[#081226] p-6 text-center">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#2F81F7]/40 bg-[#2F81F7]/15 text-[#60A5FA]">
-                            <Laptop className="h-6 w-6" aria-hidden="true" />
-                          </div>
-                          <p className="mt-3 text-sm font-semibold text-white">
-                            {laptop.name}
-                          </p>
-                        </div>
-                      )}
-                      <span className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-[#081226]/80 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition-colors group-hover:bg-[#2563EB]">
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>View &amp; Zoom</span>
-                      </span>
-                    </button>
-
-                    <div className="p-5 sm:p-6">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs font-semibold text-[#2563EB]">
-                        <span>
-                          {laptop.category}
-                          {laptop.isNewArrival ? ' · New Arrival' : ''}
-                        </span>
-                        <span className="font-mono text-base font-bold text-[#081226] tabular-nums">
-                          {currentPrice || laptop.defaultPrice}
-                        </span>
-                      </div>
-
-                      <h3 className="mt-2.5 text-xl font-semibold tracking-tight text-[#081226]">
-                        {laptop.name}
-                      </h3>
-
-                      <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-                        {laptop.summary}
-                      </p>
-
-                      <ul className="mt-5 divide-y divide-slate-200 border-t border-slate-200">
-                        {laptop.specs.map((spec) => (
-                          <li
-                            key={spec}
-                            className="py-2.5 text-xs sm:text-sm text-[#1E293B] last:pb-0"
-                          >
-                            {spec}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2.5 px-5 pb-5 sm:px-6 sm:pb-6">
-                    <button
-                      type="button"
-                      onClick={() => onSelectLaptop(laptop)}
-                      className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-4 py-2.5 text-sm font-semibold text-white transition-[transform,background-color] duration-150 hover:bg-[#F25C05] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
-                    >
-                      Get Started
-                    </button>
-
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              return (
+                <StaggerCard key={laptop.id} index={index} className="flex">
+                  <article className="group flex w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC] transition-[transform,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:border-[#2563EB]/60 hover:shadow-md">
+                    <div>
                       <button
                         type="button"
-                        onClick={() => onRequestDelivery(laptop)}
-                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-[#081226] transition-[transform,border-color] duration-150 hover:border-[#2563EB] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+                        onClick={() => onPreviewLaptop(laptop)}
+                        aria-label={`View full picture of ${laptop.name}`}
+                        className="relative block aspect-[4/3] w-full overflow-hidden border-b border-slate-200 bg-[#081226] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
                       >
-                        <Truck className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
-                        <span>Request Delivery</span>
+                        {!hasFailed ? (
+                          <img
+                            src={laptop.image}
+                            alt={laptop.imageAlt}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedImages((prev) => ({ ...prev, [laptop.id]: true }))
+                            }
+                            className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#0E1D3B] via-[#12254B] to-[#081226] p-6 text-center">
+                            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#2F81F7]/40 bg-[#2F81F7]/15 text-[#60A5FA]">
+                              <Laptop className="h-6 w-6" aria-hidden="true" />
+                            </div>
+                            <p className="mt-3 text-sm font-semibold text-white">
+                              {laptop.name}
+                            </p>
+                          </div>
+                        )}
+                        <span className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-[#081226]/80 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition-colors group-hover:bg-[#2563EB]">
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>View &amp; Zoom</span>
+                        </span>
                       </button>
 
-                      <a
-                        href={whatsappHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-[#081226] transition-[transform,border-color] duration-150 hover:border-[#25D366] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
-                      >
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#25D366] text-white">
-                          <WhatsAppIcon className="h-3 w-3" />
-                        </span>
-                        <span>WhatsApp</span>
-                      </a>
+                      <div className="p-5 sm:p-6">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs font-semibold text-[#2563EB]">
+                          <span>
+                            {laptop.category}
+                            {laptop.isNewArrival ? ' · New Arrival' : ''}
+                          </span>
+                          <span className="font-mono text-base font-bold text-[#081226] tabular-nums">
+                            {currentPrice || laptop.defaultPrice}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-2.5 text-xl font-semibold tracking-tight text-[#081226]">
+                          {laptop.name}
+                        </h3>
+
+                        <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+                          {laptop.summary}
+                        </p>
+
+                        <ul className="mt-5 divide-y divide-slate-200 border-t border-slate-200">
+                          {laptop.specs.map((spec) => (
+                            <li
+                              key={spec}
+                              className="py-2.5 text-xs sm:text-sm text-[#1E293B] last:pb-0"
+                            >
+                              {spec}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              </StaggerCard>
-            );
-          })}
-        </div>
+
+                    <div className="flex flex-col gap-2.5 px-5 pb-5 sm:px-6 sm:pb-6">
+                      <button
+                        type="button"
+                        onClick={() => onSelectLaptop(laptop)}
+                        className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-4 py-2.5 text-sm font-semibold text-white transition-[transform,background-color] duration-150 hover:bg-[#F25C05] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+                      >
+                        Get Started
+                      </button>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => onRequestDelivery(laptop)}
+                          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-[#081226] transition-[transform,border-color] duration-150 hover:border-[#2563EB] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] cursor-pointer"
+                        >
+                          <Truck className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+                          <span>Request Delivery</span>
+                        </button>
+
+                        <a
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-[#081226] transition-[transform,border-color] duration-150 hover:border-[#25D366] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                        >
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#25D366] text-white">
+                            <WhatsAppIcon className="h-3 w-3" />
+                          </span>
+                          <span>WhatsApp</span>
+                        </a>
+                      </div>
+                    </div>
+                  </article>
+                </StaggerCard>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

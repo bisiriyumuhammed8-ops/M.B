@@ -383,7 +383,7 @@ export function ChildTrainingSection({
                       required
                       value={parentName}
                       onChange={(e) => setParentName(e.target.value)}
-                      placeholder="Amina Bello"
+                      placeholder="Enter parent or guardian full name"
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
@@ -401,7 +401,7 @@ export function ChildTrainingSection({
                       required
                       value={parentPhone}
                       onChange={(e) => setParentPhone(e.target.value)}
-                      placeholder="+234 800 000 0000"
+                      placeholder="Enter phone or WhatsApp number"
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
@@ -420,7 +420,7 @@ export function ChildTrainingSection({
                     required
                     value={parentEmail}
                     onChange={(e) => setParentEmail(e.target.value)}
-                    placeholder="parent@example.com"
+                    placeholder="you@example.com"
                     className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   />
                 </div>
@@ -439,7 +439,7 @@ export function ChildTrainingSection({
                       required
                       value={childName}
                       onChange={(e) => setChildName(e.target.value)}
-                      placeholder="Sadiq Bello"
+                      placeholder="Enter child's full name"
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                   </div>
@@ -459,7 +459,7 @@ export function ChildTrainingSection({
                       required
                       value={childAge}
                       onChange={(e) => setChildAge(e.target.value)}
-                      placeholder="12"
+                      placeholder="Age (5–18)"
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] tabular-nums"
                     />
                   </div>

@@ -23,6 +23,7 @@ import {
   deleteCustomLaptop,
   findUserByEmail,
   findUserByPhone,
+  getAdminRecordsSummary,
   getCatalogData,
   getDatabaseHealth,
   getStoreConfig,
@@ -938,6 +939,15 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(targetPath);
   });
+
+  app.get(
+    '/api/admin/records',
+    requireAdmin,
+    asyncHandler(async (_req: Request, res: Response) => {
+      const summary = await getAdminRecordsSummary();
+      res.json(summary);
+    })
+  );
 
   app.get(
     '/api/inquiries',
