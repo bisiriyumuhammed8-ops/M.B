@@ -78,6 +78,16 @@ function writeStoredString(storage: 'local' | 'session', key: string, value: str
   }
 }
 
+function detectMobilePhone(): boolean {
+  if (typeof window === 'undefined') return false;
+  const smallViewport = window.matchMedia('(max-width: 767px)').matches;
+  const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(
+    window.navigator.userAgent || ''
+  );
+  return smallViewport || mobileUa || (coarsePointer && window.innerWidth <= 1024);
+}
+
 export default function App() {
   const [hasEntered, setHasEntered] = useState(
     () => readStoredString('session', INTRO_SEEN_KEY) === '1'
@@ -103,6 +113,7 @@ export default function App() {
   const [editLaptopId, setEditLaptopId] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [requireVisitorLogin, setRequireVisitorLogin] = useState(true);
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => detectMobilePhone());
   const [language, setLanguage] = useState<LanguageCode>('en');
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -129,9 +140,19 @@ export default function App() {
     };
     window.addEventListener('keydown', handleOwnerShortcut);
 
+    const updateDeviceType = () => setIsMobileDevice(detectMobilePhone());
+    window.addEventListener('resize', updateDeviceType);
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('owner') || window.location.hash === '#owner') {
+      setStoreManagerTab('prices');
+      setStoreManagerOpen(true);
+    }
+
     return () => {
       window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
       window.removeEventListener('keydown', handleOwnerShortcut);
+      window.removeEventListener('resize', updateDeviceType);
     };
   }, []);
 
@@ -165,7 +186,8 @@ export default function App() {
   }, []);
 
   const activeToken = authToken || adminToken;
-  const hasWebsiteAccess = !requireVisitorLogin || Boolean(authUser || adminToken);
+  const hasWebsiteAccess =
+    isMobileDevice || !requireVisitorLogin || Boolean(authUser || adminToken);
 
   useEffect(() => {
     if (!hasWebsiteAccess) return;

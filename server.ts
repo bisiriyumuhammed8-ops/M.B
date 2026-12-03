@@ -653,15 +653,10 @@ async function startServer() {
     })
   );
 
-  // Catalog Endpoint (requires authenticated visitor or owner when visitor gate is enabled)
+  // Public storefront catalog (custom laptops & live prices)
   app.get(
     '/api/catalog',
-    asyncHandler(async (req: Request, res: Response) => {
-      const config = await getStoreConfig();
-      if (config.requireVisitorLogin && !extractBearerPayload(req)) {
-        res.status(401).json({ error: 'Please sign in first to view the catalog.' });
-        return;
-      }
+    asyncHandler(async (_req: Request, res: Response) => {
       const catalog = await getCatalogData();
       res.json(catalog);
     })

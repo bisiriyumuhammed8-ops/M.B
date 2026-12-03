@@ -974,12 +974,12 @@ export function StoreManagerModal({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-xs font-bold text-[#081226]">
-                        Require Visitor Login Before Entering Website
+                        Require Visitor Login on Desktop Before Entering Website
                       </p>
                       <p className="mt-0.5 text-xs text-[#475569]">
                         {requireVisitorLogin
-                          ? 'Enabled: visitors must log in with email or phone. Store Owner enters directly.'
-                          : 'Disabled: anyone can browse the website without logging in first.'}
+                          ? 'Desktop gate enabled: desktop visitors log in first, while mobile phone users access the website directly.'
+                          : 'Disabled: anyone on desktop or mobile can browse the website without logging in first.'}
                       </p>
                     </div>
                     <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center shrink-0">
