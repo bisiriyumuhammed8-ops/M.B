@@ -24,7 +24,12 @@ import {
   COMPANY_LEGAL_NAME,
   DEFAULT_WHATSAPP_NUMBER,
 } from '../data/workstationData';
-import { cleanMobileInput, safeFetchJson, useNetworkReachable } from '../utils/network';
+import {
+  cleanEmailInput,
+  cleanMobileInput,
+  safeFetchJson,
+  useNetworkReachable,
+} from '../utils/network';
 import type { AuthUser } from './AuthModal';
 import { BrandLogo } from './BrandLogo';
 import { EASE_SETTLE } from './MotionPrimitives';
@@ -37,6 +42,10 @@ interface AccessGateProps {
   onVisitorAuthenticated: (token: string, user: AuthUser) => void;
   onOwnerAuthenticated: (adminToken: string) => void;
 }
+
+const DIAL_MATCH_ORDER = [...COUNTRIES].sort(
+  (a, b) => b.dialCode.length - a.dialCode.length
+);
 
 export function AccessGate({
   whatsappNumber,
@@ -103,6 +112,16 @@ export function AccessGate({
     }
   };
 
+  const syncCountryFromDialInput = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('+') || trimmed.includes('@')) return;
+    const matched = DIAL_MATCH_ORDER.find((c) => trimmed.startsWith(c.dialCode));
+    if (matched) {
+      setCountryCode(matched.dialCode);
+      setCountryName(matched.name);
+    }
+  };
+
   const switchMode = (nextMode: 'login' | 'register' | 'owner') => {
     setMode(nextMode);
     setError('');
@@ -114,8 +133,11 @@ export function AccessGate({
     setCanRetry(false);
 
     const trimmedName = cleanMobileInput(name);
-    const trimmedIdentifier = cleanMobileInput(identifier);
-    const trimmedEmail = cleanMobileInput(email).toLowerCase();
+    const rawIdentifier = cleanMobileInput(identifier);
+    const trimmedIdentifier = rawIdentifier.includes('@')
+      ? cleanEmailInput(rawIdentifier)
+      : rawIdentifier;
+    const trimmedEmail = cleanEmailInput(email);
     const trimmedPhone = cleanMobileInput(phone);
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -217,13 +239,13 @@ export function AccessGate({
     setError('');
     setCanRetry(false);
 
-    const cleanPasscode = ownerPasscode.trim();
+    const cleanPasscode = cleanMobileInput(ownerPasscode);
     if (adminConfigured === false) {
       if (cleanPasscode.length < 6) {
         setError('Please choose an owner passcode of at least 6 characters.');
         return;
       }
-      if (cleanPasscode !== ownerConfirmPasscode.trim()) {
+      if (cleanPasscode !== cleanMobileInput(ownerConfirmPasscode)) {
         setError('Owner passcodes do not match.');
         return;
       }
@@ -267,11 +289,11 @@ export function AccessGate({
   return (
     <div
       dir={language === 'ar' ? 'rtl' : 'ltr'}
-      className="min-h-screen bg-[#081226] text-white flex flex-col"
+      className="min-h-dvh bg-[#081226] text-white flex flex-col"
     >
       {/* Top Address Header */}
       <div className="border-b border-[#1E3A6E] bg-[#060E1E]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2.5 text-xs sm:px-6 lg:px-8">
           <div className="inline-flex min-w-0 items-center gap-2 font-medium text-[#CBD5E1]">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
             <span className="break-words">{COMPANY_ADDRESS}</span>
@@ -280,7 +302,7 @@ export function AccessGate({
             href={whatsappHelpHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1.5 font-medium text-white hover:text-[#25D366] transition-colors"
+            className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 font-medium text-white hover:text-[#25D366] transition-colors"
           >
             <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
             <span className="tabular-nums">
@@ -291,7 +313,7 @@ export function AccessGate({
       </div>
 
       {/* Main Gate Layout */}
-      <main className="relative flex flex-1 items-center justify-center px-3 py-6 sm:px-6 sm:py-10">
+      <main className="relative flex flex-1 items-start sm:items-center justify-center px-3 py-4 sm:px-6 sm:py-10">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(37,99,235,0.20),_transparent_65%)]"
@@ -301,26 +323,26 @@ export function AccessGate({
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: EASE_SETTLE }}
-          className="relative z-10 grid w-full max-w-4xl grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-12 lg:items-center"
+          className="relative z-10 grid w-full max-w-4xl grid-cols-1 gap-4 sm:gap-8 lg:grid-cols-12 lg:items-center"
         >
           {/* Left Brand Overview */}
-          <div className="space-y-4 sm:space-y-5 lg:col-span-5">
-            <div className="inline-flex items-center gap-3 sm:gap-3.5">
+          <div className="space-y-2.5 sm:space-y-5 lg:col-span-5">
+            <div className="flex items-center gap-3 sm:gap-3.5">
               <BrandLogo
-                className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl border border-[#2563EB]/40 bg-[#0D1E3E] object-cover shadow-lg"
+                className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 rounded-2xl border border-[#2563EB]/40 bg-[#0D1E3E] object-cover shadow-lg"
                 alt={`${COMPANY_LEGAL_NAME} logo`}
               />
               <div className="min-w-0">
-                <p className="text-xs font-semibold tracking-wider text-[#60A5FA] uppercase">
+                <p className="text-[11px] sm:text-xs font-semibold tracking-wider text-[#60A5FA] uppercase">
                   {t.portalBadge}
                 </p>
-                <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">
+                <h1 className="truncate text-lg font-bold tracking-tight text-white sm:text-3xl sm:whitespace-normal">
                   {COMPANY_LEGAL_NAME}
                 </h1>
               </div>
             </div>
 
-            <p className="text-sm sm:text-base leading-relaxed text-[#CBD5E1]">
+            <p className="text-xs sm:text-base leading-relaxed text-[#CBD5E1]">
               {t.welcomeCopy}
             </p>
 
@@ -346,11 +368,11 @@ export function AccessGate({
 
             {/* Country & Language Bar (shown for visitors) */}
             {mode !== 'owner' && (
-              <div className="mb-4 sm:mb-5 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:p-3.5 sm:grid-cols-2">
-                <div>
+              <div className="mb-4 sm:mb-5 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:gap-3 sm:p-3.5">
+                <div className="min-w-0">
                   <label
                     htmlFor="gate-country"
-                    className="block text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
+                    className="block truncate text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
                   >
                     {t.countryLabel}
                   </label>
@@ -358,7 +380,7 @@ export function AccessGate({
                     id="gate-country"
                     value={countryName}
                     onChange={(e) => handleCountryChange(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1 min-h-[44px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base sm:text-sm font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   >
                     {COUNTRIES.map((c) => (
                       <option key={`${c.code}-${c.name}`} value={c.name}>
@@ -368,19 +390,19 @@ export function AccessGate({
                   </select>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label
                     htmlFor="gate-language"
-                    className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
+                    className="flex items-center gap-1 truncate text-[11px] font-semibold tracking-wide text-[#475569] uppercase"
                   >
-                    <Globe className="h-3 w-3 text-[#2563EB]" aria-hidden="true" />
-                    <span>{t.languageLabel}</span>
+                    <Globe className="h-3 w-3 shrink-0 text-[#2563EB]" aria-hidden="true" />
+                    <span className="truncate">{t.languageLabel}</span>
                   </label>
                   <select
                     id="gate-language"
                     value={language}
                     onChange={(e) => onLanguageChange(e.target.value as LanguageCode)}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                    className="mt-1 min-h-[44px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base sm:text-sm font-medium text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                   >
                     {LANGUAGES.map((lang) => (
                       <option key={lang.code} value={lang.code}>
@@ -392,12 +414,12 @@ export function AccessGate({
               </div>
             )}
 
-            {/* Mode Switcher */}
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1">
+            {/* Responsive Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1.5 sm:grid-cols-3 sm:gap-1 sm:p-1">
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className={`min-h-[44px] rounded-lg px-1.5 py-2 text-center text-[11px] leading-tight font-semibold transition-colors cursor-pointer sm:px-2 sm:text-sm ${
+                className={`min-h-[44px] rounded-lg px-2 py-2 text-center text-xs font-semibold transition-colors cursor-pointer sm:text-sm truncate ${
                   mode === 'login'
                     ? 'bg-[#081226] text-white'
                     : 'text-[#475569] hover:text-[#081226]'
@@ -408,7 +430,7 @@ export function AccessGate({
               <button
                 type="button"
                 onClick={() => switchMode('register')}
-                className={`min-h-[44px] rounded-lg px-1.5 py-2 text-center text-[11px] leading-tight font-semibold transition-colors cursor-pointer sm:px-2 sm:text-sm ${
+                className={`min-h-[44px] rounded-lg px-2 py-2 text-center text-xs font-semibold transition-colors cursor-pointer sm:text-sm truncate ${
                   mode === 'register'
                     ? 'bg-[#081226] text-white'
                     : 'text-[#475569] hover:text-[#081226]'
@@ -419,10 +441,10 @@ export function AccessGate({
               <button
                 type="button"
                 onClick={() => switchMode('owner')}
-                className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-[11px] leading-tight font-semibold transition-colors cursor-pointer sm:px-2 sm:text-sm ${
+                className={`col-span-2 sm:col-span-1 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-center text-xs font-semibold transition-colors cursor-pointer sm:px-2 sm:text-sm whitespace-nowrap ${
                   mode === 'owner'
                     ? 'bg-[#2563EB] text-white'
-                    : 'text-[#2563EB] hover:bg-[#EFF6FF]'
+                    : 'border border-[#2563EB]/25 bg-white text-[#2563EB] hover:bg-[#EFF6FF] sm:border-transparent sm:bg-transparent'
                 }`}
               >
                 <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -453,16 +475,20 @@ export function AccessGate({
                       id="gate-owner-passcode"
                       type={showOwnerPasscode ? 'text' : 'password'}
                       required
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={ownerPasscode}
                       onChange={(e) => setOwnerPasscode(e.target.value)}
                       placeholder="Enter owner passcode"
-                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-12 pl-3.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowOwnerPasscode((prev) => !prev)}
                       aria-label={showOwnerPasscode ? 'Hide passcode' : 'Show passcode'}
-                      className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                      className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
                     >
                       {showOwnerPasscode ? (
                         <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -485,6 +511,10 @@ export function AccessGate({
                       id="gate-owner-confirm"
                       type={showOwnerPasscode ? 'text' : 'password'}
                       required
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={ownerConfirmPasscode}
                       onChange={(e) => setOwnerConfirmPasscode(e.target.value)}
                       placeholder="Re-enter your owner passcode"
@@ -500,15 +530,15 @@ export function AccessGate({
                   >
                     <div className="flex items-start gap-2 min-w-0 flex-1">
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                      <span>{error}</span>
+                      <span className="break-words">{error}</span>
                     </div>
                     {canRetry && (
                       <button
                         type="button"
                         onClick={() => void submitOwnerRequest()}
-                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                        className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
                       >
-                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Retry</span>
                       </button>
                     )}
@@ -537,12 +567,12 @@ export function AccessGate({
                     >
                       {t.emailOrPhoneLabel}
                     </label>
-                    <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                    <div className="mt-1.5 flex flex-row items-stretch gap-2">
                       <select
                         aria-label={t.countryNumberLabel}
                         value={countryCode}
                         onChange={(e) => setCountryCode(e.target.value)}
-                        className="min-h-[46px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] sm:w-36 shrink-0"
+                        className="min-h-[46px] w-[104px] sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-2 sm:px-3 py-2 text-base sm:text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       >
                         {COUNTRIES.map((c) => (
                           <option key={`dial-login-${c.code}-${c.name}`} value={c.dialCode}>
@@ -559,9 +589,12 @@ export function AccessGate({
                         autoCorrect="off"
                         spellCheck={false}
                         value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
+                        onChange={(e) => {
+                          setIdentifier(e.target.value);
+                          syncCountryFromDialInput(e.target.value);
+                        }}
                         placeholder={`name@example.com or ${activeCountry.examplePhone}`}
-                        className="min-h-[46px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                     </div>
                     <p className="mt-1 text-[11px] text-[#64748B]">
@@ -599,6 +632,7 @@ export function AccessGate({
                       <input
                         id="gate-email"
                         type="email"
+                        inputMode="email"
                         autoComplete="email"
                         autoCapitalize="none"
                         autoCorrect="off"
@@ -617,12 +651,12 @@ export function AccessGate({
                       >
                         {t.phoneOptionalLabel}
                       </label>
-                      <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                      <div className="mt-1.5 flex flex-row items-stretch gap-2">
                         <select
                           aria-label={t.countryNumberLabel}
                           value={countryCode}
                           onChange={(e) => setCountryCode(e.target.value)}
-                          className="min-h-[46px] rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB] sm:w-36 shrink-0"
+                          className="min-h-[46px] w-[104px] sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-2 sm:px-3 py-2 text-base sm:text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         >
                           {COUNTRIES.map((c) => (
                             <option key={`dial-reg-${c.code}-${c.name}`} value={c.dialCode}>
@@ -633,11 +667,15 @@ export function AccessGate({
                         <input
                           id="gate-phone"
                           type="tel"
+                          inputMode="tel"
                           autoComplete="tel-national"
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
+                          onChange={(e) => {
+                            setPhone(e.target.value);
+                            syncCountryFromDialInput(e.target.value);
+                          }}
                           placeholder={activeCountry.examplePhone}
-                          className="min-h-[46px] w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
                     </div>
@@ -645,7 +683,7 @@ export function AccessGate({
                 )}
 
                 <div>
-                  <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <label
                       htmlFor="gate-password"
                       className="block text-xs font-semibold text-[#0F172A]"
@@ -660,16 +698,19 @@ export function AccessGate({
                       type={showPassword ? 'text' : 'password'}
                       required
                       autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t.passwordHint}
-                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-11 pl-3.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-12 pl-3.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
+                      className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-[#081226] cursor-pointer"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -693,6 +734,9 @@ export function AccessGate({
                       type={showPassword ? 'text' : 'password'}
                       required
                       autoComplete="new-password"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder={t.confirmPasswordLabel}
@@ -708,15 +752,15 @@ export function AccessGate({
                   >
                     <div className="flex items-start gap-2 min-w-0 flex-1">
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E04F00]" aria-hidden="true" />
-                      <span>{error}</span>
+                      <span className="break-words">{error}</span>
                     </div>
                     {canRetry && (
                       <button
                         type="button"
                         onClick={() => void submitVisitorRequest()}
-                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
+                        className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] hover:border-[#2563EB] cursor-pointer"
                       >
-                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Retry</span>
                       </button>
                     )}
@@ -742,7 +786,7 @@ export function AccessGate({
                       <button
                         type="button"
                         onClick={() => switchMode('register')}
-                        className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                        className="inline-flex min-h-[36px] items-center font-semibold text-[#2563EB] hover:underline cursor-pointer"
                       >
                         {t.newAction}
                       </button>
@@ -753,7 +797,7 @@ export function AccessGate({
                       <button
                         type="button"
                         onClick={() => switchMode('login')}
-                        className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                        className="inline-flex min-h-[36px] items-center font-semibold text-[#2563EB] hover:underline cursor-pointer"
                       >
                         {t.existingAction}
                       </button>

@@ -9,7 +9,7 @@ export interface SafeFetchResult<T> {
 }
 
 const DEFAULT_TIMEOUT_MS = 20000;
-const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+const TRANSIENT_STATUSES = new Set([408, 425, 502, 503, 504]);
 const NETWORK_EVENT = 'mmtech:network-status';
 
 let lastKnownReachable = true;
@@ -26,6 +26,10 @@ function broadcastReachable(reachable: boolean): void {
 
 export function cleanMobileInput(value: string): string {
   return value.replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '').trim();
+}
+
+export function cleanEmailInput(value: string): string {
+  return cleanMobileInput(value).replace(/\s+/g, '').toLowerCase();
 }
 
 export function useNetworkReachable(): boolean {
@@ -47,7 +51,7 @@ export function useNetworkReachable(): boolean {
     // On mobile WebViews and data-saver browsers, `offline` can fire transiently.
     // Verify with the server before showing an offline warning.
     const handleOffline = () => {
-      void fetch('/api/health', { cache: 'no-store' })
+      void fetch('/api/health', { cache: 'no-store', credentials: 'same-origin' })
         .then((res) => {
           const ok = res.ok || res.status > 0;
           broadcastReachable(ok);
@@ -86,6 +90,85 @@ function parseJsonBody<T>(rawText: string): T | null {
   }
 }
 
+interface ParsedApiErrorPayload {
+  error?: string;
+  message?: string;
+  errors?: Array<{ message?: string }>;
+}
+
+function extractErrorMessage(parsed: unknown): string {
+  if (!parsed || typeof parsed !== 'object') return '';
+  const obj = parsed as ParsedApiErrorPayload;
+  if (typeof obj.error === 'string' && obj.error.trim()) {
+    return obj.error.trim();
+  }
+  if (typeof obj.message === 'string' && obj.message.trim()) {
+    return obj.message.trim();
+  }
+  if (
+    Array.isArray(obj.errors) &&
+    obj.errors.length > 0 &&
+    typeof obj.errors[0]?.message === 'string' &&
+    obj.errors[0].message.trim()
+  ) {
+    return obj.errors[0].message.trim();
+  }
+  return '';
+}
+
+function describeNonJsonFailure(status: number, isHtmlResponse: boolean): {
+  message: string;
+  retryable: boolean;
+} {
+  if (status === 413) {
+    return {
+      message: 'The uploaded file or message is too large. Please use a smaller image (under 4 MB).',
+      retryable: false,
+    };
+  }
+  if (status === 429) {
+    return {
+      message: 'Too many requests in a short time. Please wait a moment and tap Retry.',
+      retryable: true,
+    };
+  }
+  if (isHtmlResponse || status === 401 || status === 403 || status === 404 || status === 405) {
+    return {
+      message:
+        'The connection was interrupted by a network refresh or browser session timeout. Tap Retry or reload the page.',
+      retryable: true,
+    };
+  }
+  if (status >= 500) {
+    return {
+      message: 'The server is temporarily busy. Please tap Retry in a few seconds.',
+      retryable: true,
+    };
+  }
+  return {
+    message: 'Could not reach the login service cleanly. Please tap Retry and check your details.',
+    retryable: true,
+  };
+}
+
+function logClientNetworkIssue(details: {
+  url: string;
+  method: string;
+  attempt: number;
+  status: number;
+  contentType?: string;
+  redirected?: boolean;
+  isHtmlResponse?: boolean;
+  errorName?: string;
+  reason: string;
+}): void {
+  const safePath = details.url.split('?')[0];
+  console.warn('[network]', {
+    ...details,
+    url: safePath,
+  });
+}
+
 export async function safeFetchJson<T extends { error?: string }>(
   url: string,
   options: RequestInit = {},
@@ -96,10 +179,19 @@ export async function safeFetchJson<T extends { error?: string }>(
   let lastStatus = 0;
   const maxAttempts = 3;
   const retryDelays = [450, 1100];
+  const isSameOriginApi = url.startsWith('/api/');
+  const method = (options.method || 'GET').toUpperCase();
+
+  const mergedHeaders = new Headers(options.headers);
+  if (isSameOriginApi && !mergedHeaders.has('Accept')) {
+    mergedHeaders.set('Accept', 'application/json');
+  }
 
   const requestInit: RequestInit = {
     ...options,
-    cache: options.cache ?? (url.startsWith('/api/') ? 'no-store' : undefined),
+    headers: mergedHeaders,
+    cache: options.cache ?? (isSameOriginApi ? 'no-store' : undefined),
+    credentials: options.credentials ?? (isSameOriginApi ? 'same-origin' : undefined),
   };
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -114,15 +206,18 @@ export async function safeFetchJson<T extends { error?: string }>(
       window.clearTimeout(timerId);
       lastStatus = response.status;
 
-      // Server responded over the network — clear any offline banner.
-      if (!TRANSIENT_STATUSES.has(response.status)) {
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      const rawText = await response.text().catch(() => '');
+      const parsed = parseJsonBody<T>(rawText);
+      const isHtmlResponse =
+        contentType.includes('text/html') || rawText.trimStart().startsWith('<');
+
+      // Server responded with JSON (or non-HTML success) — clear any offline banner.
+      if (!TRANSIENT_STATUSES.has(response.status) && !(isSameOriginApi && isHtmlResponse)) {
         broadcastReachable(true);
       }
 
-      const rawText = await response.text().catch(() => '');
-      const parsed = parseJsonBody<T>(rawText);
-
-      if (response.ok) {
+      if (response.ok && !(isSameOriginApi && isHtmlResponse && !parsed)) {
         return {
           ok: true,
           status: response.status,
@@ -132,42 +227,123 @@ export async function safeFetchJson<T extends { error?: string }>(
         };
       }
 
-      if (TRANSIENT_STATUSES.has(response.status) && attempt < maxAttempts - 1) {
+      const jsonErrorMsg = extractErrorMessage(parsed);
+
+      // If our API returned a structured JSON validation/auth error (e.g. wrong password),
+      // log safe diagnostic status and return immediately without retrying.
+      if (jsonErrorMsg && !TRANSIENT_STATUSES.has(response.status)) {
+        logClientNetworkIssue({
+          url,
+          method,
+          attempt: attempt + 1,
+          status: response.status,
+          contentType,
+          redirected: response.redirected,
+          reason: 'api_json_error',
+        });
+        return {
+          ok: false,
+          status: response.status,
+          data: parsed,
+          error: jsonErrorMsg,
+          isNetworkError: false,
+        };
+      }
+
+      // Transient server/proxy errors or unexpected HTML proxy responses on /api/* get retried.
+      const shouldRetry =
+        attempt < maxAttempts - 1 &&
+        (TRANSIENT_STATUSES.has(response.status) ||
+          response.status === 429 ||
+          (isSameOriginApi && isHtmlResponse));
+
+      if (shouldRetry) {
+        logClientNetworkIssue({
+          url,
+          method,
+          attempt: attempt + 1,
+          status: response.status,
+          contentType,
+          redirected: response.redirected,
+          isHtmlResponse,
+          reason: 'retrying_transient_or_html_response',
+        });
         await waitMs(retryDelays[attempt] ?? 600);
         continue;
       }
 
       if (TRANSIENT_STATUSES.has(response.status)) {
+        logClientNetworkIssue({
+          url,
+          method,
+          attempt: attempt + 1,
+          status: response.status,
+          contentType,
+          redirected: response.redirected,
+          reason: 'transient_status_exhausted',
+        });
         return {
           ok: false,
           status: response.status,
           data: parsed,
           error:
-            'The server is temporarily busy or waking up. Please wait a few seconds and try again.',
+            jsonErrorMsg ||
+            'The server is temporarily busy or waking up. Please wait a few seconds and tap Retry.',
           isNetworkError: true,
         };
       }
 
-      const serverMsg =
-        parsed && typeof parsed.error === 'string' && parsed.error.trim()
-          ? parsed.error.trim()
-          : response.status >= 500
-          ? 'The server ran into a temporary issue. Please try again shortly.'
-          : 'Request could not be completed. Please check your details and try again.';
+      if (jsonErrorMsg) {
+        logClientNetworkIssue({
+          url,
+          method,
+          attempt: attempt + 1,
+          status: response.status,
+          contentType,
+          reason: 'server_error_with_message',
+        });
+        return {
+          ok: false,
+          status: response.status,
+          data: parsed,
+          error: jsonErrorMsg,
+          isNetworkError: response.status >= 500,
+        };
+      }
 
+      logClientNetworkIssue({
+        url,
+        method,
+        attempt: attempt + 1,
+        status: response.status,
+        contentType,
+        redirected: response.redirected,
+        isHtmlResponse,
+        reason: 'non_json_http_failure',
+      });
+      const fallback = describeNonJsonFailure(response.status, isHtmlResponse);
       return {
         ok: false,
         status: response.status,
         data: parsed,
-        error: serverMsg,
-        isNetworkError: false,
+        error: fallback.message,
+        isNetworkError: fallback.retryable,
       };
     } catch (err) {
       window.clearTimeout(timerId);
       const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      const errorName = err instanceof Error ? err.name : 'NetworkError';
+      logClientNetworkIssue({
+        url,
+        method,
+        attempt: attempt + 1,
+        status: 0,
+        errorName,
+        reason: isAbort ? 'request_timeout' : 'fetch_rejected',
+      });
       lastErrorMessage = isAbort
-        ? 'Connection timed out on a slow network. Please try again.'
-        : 'Could not reach the server. Please check your internet signal and try again.';
+        ? 'Connection timed out on a slow network. Please tap Retry.'
+        : 'Could not reach the server. Please check your internet signal and tap Retry.';
 
       if (attempt < maxAttempts - 1) {
         await waitMs(retryDelays[attempt] ?? 600);
