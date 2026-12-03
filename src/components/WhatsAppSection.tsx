@@ -36,7 +36,7 @@ export function WhatsAppSection({
   return (
     <section id="whatsapp" className="border-b border-slate-200 bg-[#F8FAFC] py-14 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <RevealBlock className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 lg:p-10 shadow-sm">
+        <RevealBlock className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-8 lg:p-10 shadow-sm">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-6">
               <div className="inline-flex items-center gap-3">
@@ -105,7 +105,7 @@ export function WhatsAppSection({
             </div>
 
             <div className="lg:col-span-6">
-              <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+              <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
                 <div>
                   <p className="text-xs font-semibold tracking-wide text-[#2563EB]">
                     Quick Topic

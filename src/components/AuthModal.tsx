@@ -298,7 +298,7 @@ export function AuthModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.98 }}
             transition={{ duration: 0.2, ease: EASE_SETTLE }}
-            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[94dvh] sm:max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
           >
             <div
               aria-hidden="true"
@@ -317,7 +317,7 @@ export function AuthModal({
                   </p>
                   <h2
                     id="auth-modal-title"
-                    className="mt-0.5 truncate text-lg font-bold text-[#081226] sm:text-2xl sm:whitespace-normal"
+                    className="mt-0.5 text-lg leading-tight font-bold text-[#081226] break-words sm:text-2xl"
                   >
                     {user
                       ? user.name
@@ -378,20 +378,20 @@ export function AuthModal({
                   )}
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:p-3 text-center">
                     <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
                       {loadingRecords ? '—' : trainingRegistrations.length}
                     </p>
                     <p className="text-[11px] font-medium text-[#64748B]">Training</p>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:p-3 text-center">
                     <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
                       {loadingRecords ? '—' : inquiries.length}
                     </p>
                     <p className="text-[11px] font-medium text-[#64748B]">Hardware</p>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:p-3 text-center">
                     <p className="font-mono text-lg font-bold text-[#081226] tabular-nums">
                       {loadingRecords ? '—' : deliveryRequests.length}
                     </p>
@@ -541,7 +541,7 @@ export function AuthModal({
                   </div>
                 )}
 
-                <div className="mb-4 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:p-3">
+                <div className="mb-4 grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:p-3">
                   <div className="min-w-0">
                     <label
                       htmlFor="auth-modal-country"
@@ -619,19 +619,21 @@ export function AuthModal({
                       >
                         {t.emailOrPhoneLabel}
                       </label>
-                      <div className="mt-1.5 flex flex-row items-stretch gap-2">
-                        <select
-                          aria-label={t.countryNumberLabel}
-                          value={countryCode}
-                          onChange={(e) => setCountryCode(e.target.value)}
-                          className="min-h-[46px] w-[104px] sm:w-32 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-2 sm:px-2.5 py-2 text-base sm:text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none"
-                        >
-                          {COUNTRIES.map((c) => (
-                            <option key={`modal-dial-in-${c.code}-${c.name}`} value={c.dialCode}>
-                              {c.code} ({c.dialCode})
-                            </option>
-                          ))}
-                        </select>
+                      <div className="mt-1.5 flex flex-col min-[420px]:flex-row items-stretch gap-2">
+                        {!identifier.includes('@') && (
+                          <select
+                            aria-label={t.countryNumberLabel}
+                            value={countryCode}
+                            onChange={(e) => setCountryCode(e.target.value)}
+                            className="min-h-[46px] w-full min-[420px]:w-32 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-base sm:text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none"
+                          >
+                            {COUNTRIES.map((c) => (
+                              <option key={`modal-dial-in-${c.code}-${c.name}`} value={c.dialCode}>
+                                {c.code} ({c.dialCode})
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         <input
                           id="auth-identifier"
                           type="text"
@@ -640,13 +642,14 @@ export function AuthModal({
                           autoCapitalize="none"
                           autoCorrect="off"
                           spellCheck={false}
+                          enterKeyHint="next"
                           value={identifier}
                           onChange={(e) => {
                             setIdentifier(e.target.value);
                             syncCountryFromDialInput(e.target.value);
                           }}
                           placeholder={`you@example.com or ${activeCountry.examplePhone}`}
-                          className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
                     </div>
@@ -664,6 +667,7 @@ export function AuthModal({
                           type="text"
                           required
                           autoComplete="name"
+                          enterKeyHint="next"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="Enter your full name"
@@ -686,6 +690,7 @@ export function AuthModal({
                           autoCapitalize="none"
                           autoCorrect="off"
                           spellCheck={false}
+                          enterKeyHint="next"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="you@example.com"
@@ -700,12 +705,12 @@ export function AuthModal({
                         >
                           {t.phoneOptionalLabel}
                         </label>
-                        <div className="mt-1.5 flex flex-row items-stretch gap-2">
+                        <div className="mt-1.5 flex flex-col min-[420px]:flex-row items-stretch gap-2">
                           <select
                             aria-label={t.countryNumberLabel}
                             value={countryCode}
                             onChange={(e) => setCountryCode(e.target.value)}
-                            className="min-h-[46px] w-[104px] sm:w-32 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-2 sm:px-2.5 py-2 text-base sm:text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none"
+                            className="min-h-[46px] w-full min-[420px]:w-32 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-base sm:text-xs font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none"
                           >
                             {COUNTRIES.map((c) => (
                               <option key={`modal-dial-reg-${c.code}-${c.name}`} value={c.dialCode}>
@@ -718,13 +723,14 @@ export function AuthModal({
                             type="tel"
                             inputMode="tel"
                             autoComplete="tel-national"
+                            enterKeyHint="next"
                             value={phone}
                             onChange={(e) => {
                               setPhone(e.target.value);
                               syncCountryFromDialInput(e.target.value);
                             }}
                             placeholder={activeCountry.examplePhone}
-                            className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                            className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                           />
                         </div>
                       </div>
@@ -752,6 +758,7 @@ export function AuthModal({
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
+                        enterKeyHint={mode === 'login' ? 'go' : 'next'}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder={t.passwordHint}
@@ -788,6 +795,7 @@ export function AuthModal({
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
+                        enterKeyHint="go"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder={t.confirmPasswordLabel}

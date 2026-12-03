@@ -313,7 +313,7 @@ export function AccessGate({
       </div>
 
       {/* Main Gate Layout */}
-      <main className="relative flex flex-1 items-start sm:items-center justify-center px-3 py-4 sm:px-6 sm:py-10">
+      <main className="relative flex flex-1 items-start sm:items-center justify-center px-3 py-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(37,99,235,0.20),_transparent_65%)]"
@@ -332,11 +332,11 @@ export function AccessGate({
                 className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 rounded-2xl border border-[#2563EB]/40 bg-[#0D1E3E] object-cover shadow-lg"
                 alt={`${COMPANY_LEGAL_NAME} logo`}
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-[11px] sm:text-xs font-semibold tracking-wider text-[#60A5FA] uppercase">
                   {t.portalBadge}
                 </p>
-                <h1 className="truncate text-lg font-bold tracking-tight text-white sm:text-3xl sm:whitespace-normal">
+                <h1 className="text-lg font-bold leading-tight tracking-tight text-white break-words sm:text-3xl">
                   {COMPANY_LEGAL_NAME}
                 </h1>
               </div>
@@ -353,7 +353,7 @@ export function AccessGate({
           </div>
 
           {/* Right Auth Card */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A] shadow-2xl sm:p-8 lg:col-span-7">
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A] shadow-2xl sm:p-8 lg:col-span-7">
             {!isOnline && (
               <div
                 role="status"
@@ -368,7 +368,7 @@ export function AccessGate({
 
             {/* Country & Language Bar (shown for visitors) */}
             {mode !== 'owner' && (
-              <div className="mb-4 sm:mb-5 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:gap-3 sm:p-3.5">
+              <div className="mb-4 sm:mb-5 grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:gap-3 sm:p-3.5">
                 <div className="min-w-0">
                   <label
                     htmlFor="gate-country"
@@ -479,6 +479,7 @@ export function AccessGate({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      enterKeyHint={adminConfigured === false ? 'next' : 'go'}
                       value={ownerPasscode}
                       onChange={(e) => setOwnerPasscode(e.target.value)}
                       placeholder="Enter owner passcode"
@@ -515,6 +516,7 @@ export function AccessGate({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      enterKeyHint="go"
                       value={ownerConfirmPasscode}
                       onChange={(e) => setOwnerConfirmPasscode(e.target.value)}
                       placeholder="Re-enter your owner passcode"
@@ -567,19 +569,21 @@ export function AccessGate({
                     >
                       {t.emailOrPhoneLabel}
                     </label>
-                    <div className="mt-1.5 flex flex-row items-stretch gap-2">
-                      <select
-                        aria-label={t.countryNumberLabel}
-                        value={countryCode}
-                        onChange={(e) => setCountryCode(e.target.value)}
-                        className="min-h-[46px] w-[104px] sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-2 sm:px-3 py-2 text-base sm:text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-                      >
-                        {COUNTRIES.map((c) => (
-                          <option key={`dial-login-${c.code}-${c.name}`} value={c.dialCode}>
-                            {c.code} ({c.dialCode})
-                          </option>
-                        ))}
-                      </select>
+                    <div className="mt-1.5 flex flex-col min-[420px]:flex-row items-stretch gap-2">
+                      {!identifier.includes('@') && (
+                        <select
+                          aria-label={t.countryNumberLabel}
+                          value={countryCode}
+                          onChange={(e) => setCountryCode(e.target.value)}
+                          className="min-h-[46px] w-full min-[420px]:w-32 sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-base sm:text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        >
+                          {COUNTRIES.map((c) => (
+                            <option key={`dial-login-${c.code}-${c.name}`} value={c.dialCode}>
+                              {c.code} ({c.dialCode})
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <input
                         id="gate-identifier"
                         type="text"
@@ -588,13 +592,14 @@ export function AccessGate({
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
+                        enterKeyHint="next"
                         value={identifier}
                         onChange={(e) => {
                           setIdentifier(e.target.value);
                           syncCountryFromDialInput(e.target.value);
                         }}
                         placeholder={`you@example.com or ${activeCountry.examplePhone}`}
-                        className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                        className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                       />
                     </div>
                     <p className="mt-1 text-[11px] text-[#64748B]">
@@ -615,6 +620,7 @@ export function AccessGate({
                         type="text"
                         required
                         autoComplete="name"
+                        enterKeyHint="next"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Enter your full name"
@@ -637,6 +643,7 @@ export function AccessGate({
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
+                        enterKeyHint="next"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@example.com"
@@ -651,12 +658,12 @@ export function AccessGate({
                       >
                         {t.phoneOptionalLabel}
                       </label>
-                      <div className="mt-1.5 flex flex-row items-stretch gap-2">
+                      <div className="mt-1.5 flex flex-col min-[420px]:flex-row items-stretch gap-2">
                         <select
                           aria-label={t.countryNumberLabel}
                           value={countryCode}
                           onChange={(e) => setCountryCode(e.target.value)}
-                          className="min-h-[46px] w-[104px] sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-2 sm:px-3 py-2 text-base sm:text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="min-h-[46px] w-full min-[420px]:w-32 sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-base sm:text-sm font-semibold text-[#081226] focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         >
                           {COUNTRIES.map((c) => (
                             <option key={`dial-reg-${c.code}-${c.name}`} value={c.dialCode}>
@@ -669,13 +676,14 @@ export function AccessGate({
                           type="tel"
                           inputMode="tel"
                           autoComplete="tel-national"
+                          enterKeyHint="next"
                           value={phone}
                           onChange={(e) => {
                             setPhone(e.target.value);
                             syncCountryFromDialInput(e.target.value);
                           }}
                           placeholder={activeCountry.examplePhone}
-                          className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 sm:px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+                          className="min-h-[46px] min-w-0 w-full flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
                         />
                       </div>
                     </div>
@@ -701,6 +709,7 @@ export function AccessGate({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      enterKeyHint={mode === 'login' ? 'go' : 'next'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t.passwordHint}
@@ -737,6 +746,7 @@ export function AccessGate({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      enterKeyHint="go"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder={t.confirmPasswordLabel}

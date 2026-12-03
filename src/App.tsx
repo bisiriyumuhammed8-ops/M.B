@@ -100,6 +100,7 @@ export default function App() {
 
   const [storeManagerOpen, setStoreManagerOpen] = useState(false);
   const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop' | 'orders'>('prices');
+  const [editLaptopId, setEditLaptopId] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [requireVisitorLogin, setRequireVisitorLogin] = useState(true);
   const [language, setLanguage] = useState<LanguageCode>('en');
@@ -354,7 +355,11 @@ export default function App() {
     }
   };
 
-  const openStoreManager = (tab: 'prices' | 'add-laptop' | 'orders' = 'prices') => {
+  const openStoreManager = (
+    tab: 'prices' | 'add-laptop' | 'orders' = 'prices',
+    laptopId: string | null = null
+  ) => {
+    setEditLaptopId(laptopId);
     setStoreManagerTab(tab);
     setStoreManagerOpen(true);
   };
@@ -446,7 +451,7 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CBD5E1]">
                 <a
                   href="#location"
-                  className="font-medium text-[#60A5FA] hover:text-white transition-colors"
+                  className="hidden sm:inline font-medium text-[#60A5FA] hover:text-white transition-colors"
                 >
                   View Map
                 </a>
@@ -454,7 +459,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openAuthModal('login')}
-                    className="font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
+                    className="hidden md:inline font-medium text-white hover:text-[#60A5FA] transition-colors cursor-pointer"
                   >
                     Account ({authUser.name.split(' ')[0]})
                   </button>
@@ -479,7 +484,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2.5">
+                  <div className="hidden md:flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => openAuthModal('login')}
@@ -514,7 +519,9 @@ export default function App() {
 
           <Navbar
             user={authUser}
+            isOwner={Boolean(adminToken)}
             onOpenAuth={openAuthModal}
+            onOpenStoreManager={() => openStoreManager('prices')}
             onGetStarted={() => handleOpenGetStarted()}
           />
 
@@ -538,7 +545,8 @@ export default function App() {
             setPreviewPhotoIndex(photoIndex);
             setPreviewSystemId(laptop.id);
           }}
-          onOpenStoreManager={openStoreManager}
+          onOpenStoreManager={(tab) => openStoreManager(tab)}
+          onEditLaptop={(laptop) => openStoreManager('add-laptop', laptop.id)}
         />
         <ChildTrainingSection
           prices={prices}
@@ -663,11 +671,15 @@ export default function App() {
       <StoreManagerModal
         isOpen={storeManagerOpen}
         initialTab={storeManagerTab}
+        initialEditLaptopId={editLaptopId}
         adminToken={adminToken}
         requireVisitorLogin={requireVisitorLogin}
         laptops={allLaptops}
         prices={prices}
-        onClose={() => setStoreManagerOpen(false)}
+        onClose={() => {
+          setStoreManagerOpen(false);
+          setEditLaptopId(null);
+        }}
         onAdminAuthenticated={updateAdminToken}
         onAdminLogout={() => updateAdminToken(null)}
         onVisitorGateUpdated={(enabled) => setRequireVisitorLogin(enabled)}
@@ -684,6 +696,16 @@ export default function App() {
         onLaptopAdded={(laptop) => {
           setCustomLaptops((prev) => [laptop, ...prev]);
           setPrices((prev) => ({ ...prev, [laptop.id]: laptop.defaultPrice }));
+        }}
+        onLaptopUpdated={(updatedLaptop) => {
+          setCustomLaptops((prev) =>
+            prev.map((item) => (item.id === updatedLaptop.id ? updatedLaptop : item))
+          );
+          setPrices((prev) => ({
+            ...prev,
+            [updatedLaptop.id]: updatedLaptop.defaultPrice,
+          }));
+          setEditLaptopId(null);
         }}
         onLaptopDeleted={(laptopId) => {
           setCustomLaptops((prev) => prev.filter((item) => item.id !== laptopId));

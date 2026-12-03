@@ -186,7 +186,7 @@ export function GetStartedModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: 0.2, ease: EASE_SETTLE }}
-            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[94dvh] sm:max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
           >
             <div
               aria-hidden="true"
@@ -298,7 +298,7 @@ export function GetStartedModal({
               </select>
 
               {/* Selected System Picture Preview */}
-              <div className="mt-3 flex items-center gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5">
+              <div className="mt-3 flex flex-wrap min-[380px]:flex-nowrap items-center gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5">
                 <button
                   type="button"
                   onClick={() => onPreviewSystem(activeOption.id)}
@@ -323,7 +323,7 @@ export function GetStartedModal({
                 <button
                   type="button"
                   onClick={() => onPreviewSystem(activeOption.id)}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] cursor-pointer"
+                  className="inline-flex min-h-[40px] w-full min-[380px]:w-auto shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] cursor-pointer"
                 >
                   <Eye className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
                   <span>View Photo</span>

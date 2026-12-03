@@ -298,7 +298,7 @@ export function DeliveryRequestSection({
                         : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:border-[#2563EB]/60 hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-baseline justify-between gap-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="text-sm font-semibold">{zone.label}</span>
                       <span className="font-mono text-sm font-bold tabular-nums">
                         {zone.fee}
@@ -496,7 +496,7 @@ export function DeliveryRequestSection({
                 </div>
 
                 {matchedCatalogItem && (
-                  <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5">
+                  <div className="flex flex-wrap min-[380px]:flex-nowrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5">
                     <button
                       type="button"
                       onClick={() => onPreviewSystem(matchedCatalogItem.id)}
@@ -521,7 +521,7 @@ export function DeliveryRequestSection({
                     <button
                       type="button"
                       onClick={() => onPreviewSystem(matchedCatalogItem.id)}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] cursor-pointer"
+                      className="inline-flex min-h-[40px] w-full min-[380px]:w-auto shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] cursor-pointer"
                     >
                       <Eye className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
                       <span>View Photo</span>

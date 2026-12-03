@@ -6,6 +6,7 @@ import {
   EyeOff,
   ImagePlus,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -15,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   BRAND_NAME,
   PRICING_TIERS,
@@ -74,6 +75,7 @@ interface AdminRecordsData {
 interface StoreManagerModalProps {
   isOpen: boolean;
   initialTab?: 'prices' | 'add-laptop' | 'orders';
+  initialEditLaptopId?: string | null;
   adminToken: string | null;
   requireVisitorLogin: boolean;
   laptops: LaptopModel[];
@@ -85,12 +87,14 @@ interface StoreManagerModalProps {
   onPricesUpdated: (nextPrices: Record<string, string>) => void;
   onPricesReset: () => void;
   onLaptopAdded: (laptop: LaptopModel) => void;
+  onLaptopUpdated: (laptop: LaptopModel) => void;
   onLaptopDeleted: (laptopId: string) => void;
 }
 
 export function StoreManagerModal({
   isOpen,
   initialTab = 'prices',
+  initialEditLaptopId = null,
   adminToken,
   requireVisitorLogin,
   laptops,
@@ -102,9 +106,11 @@ export function StoreManagerModal({
   onPricesUpdated,
   onPricesReset,
   onLaptopAdded,
+  onLaptopUpdated,
   onLaptopDeleted,
 }: StoreManagerModalProps) {
   const [activeTab, setActiveTab] = useState<'prices' | 'add-laptop' | 'orders'>(initialTab);
+  const modalContainerRef = useRef<HTMLDivElement | null>(null);
   const [adminConfigured, setAdminConfigured] = useState<boolean | null>(null);
   const [passcode, setPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
@@ -126,7 +132,8 @@ export function StoreManagerModal({
   const [priceError, setPriceError] = useState('');
   const [priceCanRetry, setPriceCanRetry] = useState(false);
 
-  // Add new laptop state
+  // Add / edit laptop state
+  const [editingLaptopId, setEditingLaptopId] = useState<string | null>(null);
   const [laptopName, setLaptopName] = useState('');
   const [laptopCategory, setLaptopCategory] = useState('');
   const [laptopPrice, setLaptopPrice] = useState('');
@@ -183,9 +190,58 @@ export function StoreManagerModal({
     });
   }, [onAdminLogout]);
 
+  const clearLaptopForm = useCallback(() => {
+    setEditingLaptopId(null);
+    setLaptopName('');
+    setLaptopCategory('');
+    setLaptopPrice('');
+    setLaptopSummary('');
+    setSpec1('');
+    setSpec2('');
+    setSpec3('');
+    setLaptopImages(['', '', '', '']);
+    setIsNewArrival(true);
+  }, []);
+
+  const loadLaptopIntoForm = useCallback(
+    (target: LaptopModel, scrollTop = true) => {
+      const existingImgs = Array.from(
+        new Set(
+          (Array.isArray(target.images) && target.images.length > 0
+            ? target.images
+            : [target.image]
+          ).filter(Boolean)
+        )
+      ).slice(0, 4);
+      setEditingLaptopId(target.id);
+      setLaptopName(target.name);
+      setLaptopCategory(target.category);
+      setLaptopPrice(prices[target.id] ?? target.defaultPrice);
+      setLaptopSummary(target.summary);
+      setSpec1(target.specs[0] ?? '');
+      setSpec2(target.specs[1] ?? '');
+      setSpec3(target.specs[2] ?? '');
+      setLaptopImages([
+        existingImgs[0] ?? '',
+        existingImgs[1] ?? '',
+        existingImgs[2] ?? '',
+        existingImgs[3] ?? '',
+      ]);
+      setIsNewArrival(Boolean(target.isNewArrival));
+      setLaptopError('');
+      setLaptopCanRetry(false);
+      setLaptopNotice('');
+      setActiveTab('add-laptop');
+      if (scrollTop) {
+        modalContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [prices]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab(initialTab);
+    setActiveTab(initialEditLaptopId ? 'add-laptop' : initialTab);
     setPriceNotice('');
     setPriceError('');
     setPriceCanRetry(false);
@@ -195,7 +251,20 @@ export function StoreManagerModal({
     setAuthError('');
     setAuthCanRetry(false);
     setGateError('');
-  }, [isOpen, initialTab]);
+
+    if (initialEditLaptopId) {
+      const target = laptops.find((item) => item.id === initialEditLaptopId);
+      if (target) {
+        loadLaptopIntoForm(target, false);
+      } else {
+        clearLaptopForm();
+      }
+    } else {
+      clearLaptopForm();
+    }
+    // Only run when modal opens or the requested initial tab/edit target changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialTab, initialEditLaptopId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -568,45 +637,47 @@ export function StoreManagerModal({
     }
 
     setAddingLaptop(true);
-    const res = await safeFetchJson<{ laptop?: LaptopModel; error?: string }>(
-      '/api/admin/laptops',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          name: cleanName,
-          category: cleanCategory,
-          defaultPrice: cleanPrice,
-          summary: cleanSummary,
-          image: cleanImages[0],
-          images: cleanImages,
-          specs,
-          isNewArrival,
-        }),
-      }
-    );
+    const isEditing = Boolean(editingLaptopId);
+    const endpoint = isEditing
+      ? `/api/admin/laptops/${encodeURIComponent(editingLaptopId!)}`
+      : '/api/admin/laptops';
+    const res = await safeFetchJson<{ laptop?: LaptopModel; error?: string }>(endpoint, {
+      method: isEditing ? 'PUT' : 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: cleanName,
+        category: cleanCategory,
+        defaultPrice: cleanPrice,
+        summary: cleanSummary,
+        image: cleanImages[0],
+        images: cleanImages,
+        specs,
+        isNewArrival,
+      }),
+    });
     setAddingLaptop(false);
 
     if (!res.ok || !res.data?.laptop) {
       if (res.status === 401) onAdminLogout();
-      setLaptopError(res.error || 'Could not add laptop.');
+      setLaptopError(
+        res.error || (isEditing ? 'Could not update laptop.' : 'Could not add laptop.')
+      );
       setLaptopCanRetry(res.isNetworkError);
       return;
     }
 
-    onLaptopAdded(res.data.laptop);
-    setLaptopName('');
-    setLaptopCategory('');
-    setLaptopPrice('');
-    setLaptopSummary('');
-    setSpec1('');
-    setSpec2('');
-    setSpec3('');
-    setLaptopImages(['', '', '', '']);
-    setLaptopNotice(`${res.data.laptop.name} is now live on the website!`);
+    if (isEditing) {
+      onLaptopUpdated(res.data.laptop);
+      clearLaptopForm();
+      setLaptopNotice(`${res.data.laptop.name} has been updated on the website!`);
+    } else {
+      onLaptopAdded(res.data.laptop);
+      clearLaptopForm();
+      setLaptopNotice(`${res.data.laptop.name} is now live on the website!`);
+    }
   };
 
   const handleAddLaptop = (event: FormEvent) => {
@@ -623,6 +694,9 @@ export function StoreManagerModal({
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     if (res.ok) {
+      if (editingLaptopId === id) {
+        clearLaptopForm();
+      }
       onLaptopDeleted(id);
     } else {
       if (res.status === 401) onAdminLogout();
@@ -716,11 +790,12 @@ export function StoreManagerModal({
           aria-labelledby="store-manager-title"
         >
           <motion.div
+            ref={modalContainerRef}
             initial={{ opacity: 0, y: 18, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.98 }}
             transition={{ duration: 0.22, ease: EASE_SETTLE }}
-            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[94dvh] sm:max-h-[90dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
           >
             <div
               aria-hidden="true"
@@ -812,6 +887,7 @@ export function StoreManagerModal({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      enterKeyHint={adminConfigured === false ? 'next' : 'go'}
                       value={passcode}
                       onChange={(e) => setPasscode(e.target.value)}
                       placeholder="Enter owner passcode"
@@ -848,6 +924,7 @@ export function StoreManagerModal({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      enterKeyHint="go"
                       value={confirmPasscode}
                       onChange={(e) => setConfirmPasscode(e.target.value)}
                       placeholder="Re-enter your owner passcode"
@@ -1014,7 +1091,7 @@ export function StoreManagerModal({
                         : 'text-[#475569] hover:text-[#081226]'
                     }`}
                   >
-                    Add Laptop
+                    Add / Edit
                   </button>
                   <button
                     type="button"
@@ -1193,6 +1270,27 @@ export function StoreManagerModal({
                   </form>
                 ) : activeTab === 'add-laptop' ? (
                   <div className="mt-5 space-y-6">
+                    {editingLaptopId && (
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#2563EB]/35 bg-[#EFF6FF] px-3.5 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#081226] truncate">
+                            Editing: {laptopName || 'Selected Laptop'}
+                          </p>
+                          <p className="text-[11px] text-[#475569]">
+                            Update any picture, name, price, description, or specs below, then save.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={clearLaptopForm}
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-[#334155] hover:border-[#E04F00] hover:text-[#E04F00] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Cancel Edit</span>
+                        </button>
+                      </div>
+                    )}
+
                     <form onSubmit={handleAddLaptop} noValidate className="space-y-4">
                       {/* Up to 4 Photo Uploads or URLs */}
                       <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
@@ -1442,14 +1540,38 @@ export function StoreManagerModal({
                         </div>
                       )}
 
-                      <button
-                        type="submit"
-                        disabled={addingLaptop || uploadingPhoto}
-                        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>{addingLaptop ? 'Publishing...' : 'Add Laptop to Website'}</span>
-                      </button>
+                      <div className="flex flex-col gap-2.5 sm:flex-row">
+                        <button
+                          type="submit"
+                          disabled={addingLaptop || uploadingPhoto}
+                          className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#E04F00] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] disabled:opacity-60 cursor-pointer"
+                        >
+                          {editingLaptopId ? (
+                            <Save className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                          )}
+                          <span>
+                            {editingLaptopId
+                              ? addingLaptop
+                                ? 'Saving Changes...'
+                                : 'Save Laptop Changes'
+                              : addingLaptop
+                              ? 'Publishing...'
+                              : 'Add Laptop to Website'}
+                          </span>
+                        </button>
+
+                        {editingLaptopId && (
+                          <button
+                            type="button"
+                            onClick={clearLaptopForm}
+                            className="inline-flex min-h-[46px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[#334155] hover:border-[#2563EB] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
                     </form>
 
                     <div className="border-t border-slate-200 pt-5">
@@ -1462,43 +1584,61 @@ export function StoreManagerModal({
                         </p>
                       ) : (
                         <ul className="mt-3 space-y-2.5">
-                          {customLaptops.map((item) => (
-                            <li
-                              key={item.id}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3"
-                            >
-                              <div className="flex min-w-0 flex-1 items-center gap-3">
-                                <img
-                                  src={item.image}
-                                  alt={item.name}
-                                  referrerPolicy="no-referrer"
-                                  className="h-11 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
-                                />
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-[#081226]">
-                                    {item.name}
-                                  </p>
-                                  <p className="font-mono text-xs text-[#2563EB] tabular-nums">
-                                    {prices[item.id] ?? item.defaultPrice}
-                                    {(item.images?.length ?? 1) > 1 && (
-                                      <span className="ml-2 font-sans text-[11px] font-medium text-[#64748B]">
-                                        · {item.images?.length} photos
-                                      </span>
-                                    )}
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteCustomLaptop(item.id)}
-                                aria-label={`Remove ${item.name}`}
-                                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] hover:border-[#E04F00] hover:text-[#E04F00] cursor-pointer"
+                          {customLaptops.map((item) => {
+                            const isCurrentlyEditing = editingLaptopId === item.id;
+                            return (
+                              <li
+                                key={item.id}
+                                className={`flex flex-col gap-2.5 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                                  isCurrentlyEditing
+                                    ? 'border-[#2563EB] bg-[#EFF6FF]'
+                                    : 'border-slate-200 bg-[#F8FAFC]'
+                                }`}
                               >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Remove</span>
-                              </button>
-                            </li>
-                          ))}
+                                <div className="flex min-w-0 flex-1 items-center gap-3">
+                                  <img
+                                    src={item.image}
+                                    alt={item.name}
+                                    referrerPolicy="no-referrer"
+                                    className="h-11 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold text-[#081226]">
+                                      {item.name}
+                                    </p>
+                                    <p className="font-mono text-xs text-[#2563EB] tabular-nums">
+                                      {prices[item.id] ?? item.defaultPrice}
+                                      {(item.images?.length ?? 1) > 1 && (
+                                        <span className="ml-2 font-sans text-[11px] font-medium text-[#64748B]">
+                                          · {item.images?.length} photos
+                                        </span>
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => loadLaptopIntoForm(item)}
+                                    aria-label={`Edit ${item.name}`}
+                                    className="inline-flex min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#081226] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>{isCurrentlyEditing ? 'Editing' : 'Edit'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCustomLaptop(item.id)}
+                                    aria-label={`Remove ${item.name}`}
+                                    className="inline-flex min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] hover:border-[#E04F00] hover:text-[#E04F00] cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Remove</span>
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>

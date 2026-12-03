@@ -85,6 +85,7 @@ interface DataStoreFile {
   deliveryRequests: StoredDeliveryRequest[];
   adminPasscodeHash: string | null;
   requireVisitorLogin: boolean;
+  sessionSecret?: string | null;
   customPrices: Record<string, string>;
   customLaptops: StoredLaptop[];
 }
@@ -93,6 +94,7 @@ interface StoreSettingsDoc {
   _id: string;
   adminPasscodeHash: string | null;
   requireVisitorLogin: boolean;
+  sessionSecret?: string | null;
   customPrices: Record<string, string>;
   updatedAt: string;
 }
@@ -165,6 +167,10 @@ function readLocalStore(): DataStoreFile {
         typeof parsed.requireVisitorLogin === 'boolean'
           ? parsed.requireVisitorLogin
           : true,
+      sessionSecret:
+        typeof parsed.sessionSecret === 'string' && parsed.sessionSecret.length >= 32
+          ? parsed.sessionSecret
+          : null,
       customPrices:
         parsed.customPrices &&
         typeof parsed.customPrices === 'object' &&
@@ -181,6 +187,7 @@ function readLocalStore(): DataStoreFile {
       deliveryRequests: [],
       adminPasscodeHash: null,
       requireVisitorLogin: true,
+      sessionSecret: null,
       customPrices: {},
       customLaptops: [],
     };
@@ -398,28 +405,79 @@ export async function findUserByEmail(normalizedEmail: string): Promise<StoredUs
 }
 
 export async function findUserByPhone(
-  normalizedPhone: string,
-  rawDigits: string
+  candidatesOrPrimary: string | string[],
+  rawDigits = ''
 ): Promise<StoredUser | null> {
+  const candidates = Array.from(
+    new Set(
+      (Array.isArray(candidatesOrPrimary)
+        ? candidatesOrPrimary
+        : [candidatesOrPrimary, rawDigits]
+      ).filter((val) => typeof val === 'string' && val.length >= 7)
+    )
+  );
+  if (candidates.length === 0) return null;
+
   const db = await getMongoDb();
   if (!db) {
     const store = readLocalStore();
     return (
       store.users.find(
-        (u) =>
-          u.phoneNormalized &&
-          (u.phoneNormalized === normalizedPhone || u.phoneNormalized === rawDigits)
+        (u) => u.phoneNormalized && candidates.includes(u.phoneNormalized)
       ) ?? null
     );
   }
   const usersCol = db.collection<StoredUser>('users');
-  const byNormalized = await usersCol.findOne({ phoneNormalized: normalizedPhone });
-  if (byNormalized) return byNormalized;
-  if (rawDigits && rawDigits !== normalizedPhone) {
-    const byRaw = await usersCol.findOne({ phoneNormalized: rawDigits });
-    if (byRaw) return byRaw;
+  const matched = await usersCol.findOne({ phoneNormalized: { $in: candidates } });
+  return matched ?? null;
+}
+
+export async function getOrCreateSessionSecret(): Promise<string> {
+  const envSecret = (process.env.SESSION_SECRET || '').trim();
+  if (envSecret.length >= 32) {
+    return envSecret;
   }
-  return null;
+
+  const db = await getMongoDb();
+  if (!db) {
+    const store = readLocalStore();
+    if (typeof store.sessionSecret === 'string' && store.sessionSecret.length >= 32) {
+      return store.sessionSecret;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    store.sessionSecret = generated;
+    writeLocalStore(store);
+    return generated;
+  }
+
+  const settingsCol = db.collection<StoreSettingsDoc>('settings');
+  const existing = await settingsCol.findOne({ _id: SETTINGS_DOC_ID });
+  if (existing && typeof existing.sessionSecret === 'string' && existing.sessionSecret.length >= 32) {
+    return existing.sessionSecret;
+  }
+
+  const localStore = readLocalStore();
+  const nextSecret =
+    typeof localStore.sessionSecret === 'string' && localStore.sessionSecret.length >= 32
+      ? localStore.sessionSecret
+      : crypto.randomBytes(32).toString('hex');
+
+  await settingsCol.updateOne(
+    { _id: SETTINGS_DOC_ID },
+    {
+      $set: {
+        sessionSecret: nextSecret,
+        updatedAt: new Date().toISOString(),
+      },
+      $setOnInsert: {
+        adminPasscodeHash: null,
+        requireVisitorLogin: true,
+        customPrices: {},
+      },
+    },
+    { upsert: true }
+  );
+  return nextSecret;
 }
 
 export async function createUser(newUser: StoredUser): Promise<void> {
@@ -636,6 +694,51 @@ export async function addCustomLaptop(laptop: StoredLaptop): Promise<void> {
   }
 
   await db.collection<StoredLaptop>('customLaptops').insertOne({ ...laptop });
+}
+
+export async function updateCustomLaptop(
+  id: string,
+  updates: Omit<StoredLaptop, 'id' | 'isCustom' | 'createdAt'>
+): Promise<{ previous: StoredLaptop; updated: StoredLaptop } | null> {
+  const db = await getMongoDb();
+  if (!db) {
+    const store = readLocalStore();
+    const index = store.customLaptops.findIndex((item) => item.id === id);
+    if (index < 0) return null;
+    const previous = { ...store.customLaptops[index] };
+    const updated: StoredLaptop = {
+      ...previous,
+      ...updates,
+    };
+    store.customLaptops[index] = updated;
+    if (id in store.customPrices) {
+      delete store.customPrices[id];
+    }
+    writeLocalStore(store);
+    return { previous, updated };
+  }
+
+  const laptopsCol = db.collection<StoredLaptop>('customLaptops');
+  const previous = await laptopsCol.findOne({ id }, { projection: { _id: 0 } });
+  if (!previous) return null;
+
+  const updated: StoredLaptop = {
+    ...previous,
+    ...updates,
+  };
+  await laptopsCol.updateOne({ id }, { $set: updates });
+
+  const config = await getStoreConfig();
+  if (id in config.customPrices) {
+    const nextPrices = { ...config.customPrices };
+    delete nextPrices[id];
+    await db.collection<StoreSettingsDoc>('settings').updateOne(
+      { _id: SETTINGS_DOC_ID },
+      { $set: { customPrices: nextPrices, updatedAt: new Date().toISOString() } }
+    );
+  }
+
+  return { previous, updated };
 }
 
 export async function deleteCustomLaptop(id: string): Promise<StoredLaptop | null> {

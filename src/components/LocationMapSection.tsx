@@ -267,7 +267,7 @@ export function LocationMapSection({ whatsappNumber }: LocationMapSectionProps) 
 
         <RevealBlock delay={0.08} className="mt-8 grid grid-cols-1 gap-6 lg:mt-10 lg:grid-cols-12 lg:items-stretch">
           {/* Address & Directions Card */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 shadow-sm lg:col-span-5">
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:p-6 shadow-sm lg:col-span-5">
             <div className="space-y-5">
               <div className="flex items-start gap-3.5">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
@@ -329,7 +329,7 @@ export function LocationMapSection({ whatsappNumber }: LocationMapSectionProps) 
           </div>
 
           {/* Interactive Google Map */}
-          <div className="h-[360px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:h-[420px] lg:col-span-7 lg:h-auto lg:min-h-[420px]">
+          <div className="h-[300px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:h-[420px] lg:col-span-7 lg:h-auto lg:min-h-[420px]">
             {apiKey ? (
               <APIProvider apiKey={apiKey} region="NG" language="en">
                 <SurulereMapCanvas />

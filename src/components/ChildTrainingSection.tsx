@@ -215,7 +215,7 @@ export function ChildTrainingSection({
                       : 'border-slate-200 bg-white text-[#0F172A] hover:border-[#2563EB]/60'
                   }`}
                 >
-                  <div className="flex items-baseline justify-between gap-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span
                       className={`text-xs font-semibold ${
                         isSelected ? 'text-[#60A5FA]' : 'text-[#2563EB]'

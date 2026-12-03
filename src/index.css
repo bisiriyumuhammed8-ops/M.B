@@ -29,6 +29,13 @@
     touch-action: manipulation;
   }
 
+  input,
+  select,
+  textarea {
+    scroll-margin-top: 5.5rem;
+    scroll-margin-bottom: 7rem;
+  }
+
   /* Prevent iOS/Android mobile browsers from auto-zooming narrow inputs */
   @media (max-width: 639px) {
     input,

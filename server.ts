@@ -7,10 +7,10 @@ import type { NextFunction, Request, Response } from 'express';
 
 const PORT = 3000;
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
-const SESSION_SECRET =
+let activeSessionSecret =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32
     ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+    : '';
 
 import {
   UPLOADS_DIR,
@@ -26,6 +26,7 @@ import {
   getAdminRecordsSummary,
   getCatalogData,
   getDatabaseHealth,
+  getOrCreateSessionSecret,
   getStoreConfig,
   getUserDeliveryRequests,
   getUserInquiries,
@@ -35,6 +36,7 @@ import {
   resetCustomPrices,
   setAdminPasscodeHash,
   setRequireVisitorLogin,
+  updateCustomLaptop,
   updateUserLoginPrefs,
   type StoredDeliveryRequest,
   type StoredInquiry,
@@ -145,6 +147,43 @@ function normalizePhone(raw: string, countryCode = '+234'): string {
   return digits;
 }
 
+function buildPhoneCandidates(raw: string, countryCode = '+234'): string[] {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return [];
+
+  const candidates = new Set<string>();
+  const primary = normalizePhone(raw, countryCode);
+  if (primary.length >= 7) candidates.add(primary);
+  if (digits.length >= 7) candidates.add(digits);
+
+  const withoutIntlZero = digits.replace(/^00+/, '');
+  if (withoutIntlZero.length >= 7) candidates.add(withoutIntlZero);
+
+  const localOnly = digits.replace(/^0+/, '');
+  if (localOnly.length >= 7) candidates.add(localOnly);
+
+  const dialDigits = countryCode.replace(/\D/g, '');
+  if (dialDigits && localOnly.length >= 7) {
+    if (localOnly.startsWith(dialDigits) && localOnly.length >= dialDigits.length + 7) {
+      const strippedDial = localOnly.slice(dialDigits.length).replace(/^0+/, '');
+      if (strippedDial.length >= 7) {
+        candidates.add(strippedDial);
+        candidates.add(`${dialDigits}${strippedDial}`);
+      }
+    } else {
+      candidates.add(`${dialDigits}${localOnly}`);
+    }
+  }
+
+  // Handle common 10/11-digit Nigerian mobile numbers entered regardless of selected dial prefix
+  if (/^[789][01]\d{8}$/.test(localOnly)) {
+    candidates.add(`234${localOnly}`);
+    candidates.add(`0${localOnly}`);
+  }
+
+  return Array.from(candidates);
+}
+
 function logAuthEvent(
   route: string,
   status: number,
@@ -164,6 +203,9 @@ function formatDisplayPhone(rawPhone: string, countryCode: string): string {
 }
 
 function signToken(user: PublicUser, role: 'user' | 'admin' = 'user'): string {
+  if (!activeSessionSecret) {
+    throw new Error('Session signing secret is not initialized.');
+  }
   const payload: TokenPayload = {
     sub: user.id,
     email: user.email,
@@ -177,20 +219,21 @@ function signToken(user: PublicUser, role: 'user' | 'admin' = 'user'): string {
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', activeSessionSecret)
     .update(encodedPayload)
     .digest('base64url');
   return `${encodedPayload}.${signature}`;
 }
 
 function verifyTokenPayload(token: string): TokenPayload | null {
+  if (!activeSessionSecret) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encodedPayload, signature] = parts;
   if (!encodedPayload || !signature) return null;
 
   const expectedSignature = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', activeSessionSecret)
     .update(encodedPayload)
     .digest('base64url');
 
@@ -343,6 +386,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function startServer() {
   await initializeDatabase();
+  if (!activeSessionSecret) {
+    activeSessionSecret = await getOrCreateSessionSecret();
+  }
 
   const app = express();
   app.set('trust proxy', 1);
@@ -422,7 +468,8 @@ async function startServer() {
         res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
         return;
       }
-      if (phoneNormalized && (await findUserByPhone(phoneNormalized, rawPhone.replace(/\D/g, '')))) {
+      const phoneCandidates = rawPhone ? buildPhoneCandidates(rawPhone, rawCountryCode) : [];
+      if (phoneCandidates.length > 0 && (await findUserByPhone(phoneCandidates))) {
         res
           .status(409)
           .json({ error: 'An account with this phone number already exists. Please sign in.' });
@@ -508,8 +555,8 @@ async function startServer() {
         matched = await findUserByEmail(normalizedEmail);
       } else {
         const rawDigits = rawIdentifier.replace(/\D/g, '');
-        const normalizedPhone = normalizePhone(rawIdentifier, rawCountryCode);
-        if (rawDigits.length < 7 || normalizedPhone.length < 7) {
+        const phoneCandidates = buildPhoneCandidates(rawIdentifier, rawCountryCode);
+        if (rawDigits.length < 7 || phoneCandidates.length === 0) {
           logAuthEvent('/api/auth/login', 400, 'invalid_phone_format', {
             isEmail: false,
             digitCount: rawDigits.length,
@@ -518,7 +565,7 @@ async function startServer() {
           res.status(400).json({ error: 'Please enter a valid email address or phone number.' });
           return;
         }
-        matched = await findUserByPhone(normalizedPhone, rawDigits);
+        matched = await findUserByPhone(phoneCandidates);
       }
 
       if (!matched) {
@@ -915,6 +962,115 @@ async function startServer() {
 
       await addCustomLaptop(laptop);
       res.status(201).json({ laptop });
+    })
+  );
+
+  app.put(
+    '/api/admin/laptops/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const id = req.params.id;
+      if (!/^[a-z0-9-]{1,64}$/.test(id)) {
+        res.status(400).json({ error: 'Invalid laptop ID.' });
+        return;
+      }
+
+      const body = getSafeBody(req);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const category = typeof body.category === 'string' ? body.category.trim() : '';
+      const defaultPrice =
+        typeof body.defaultPrice === 'string' ? body.defaultPrice.trim() : '';
+      const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+      const singleImage = typeof body.image === 'string' ? body.image.trim() : '';
+      const rawImages = Array.isArray(body.images)
+        ? body.images
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter((item) => item.length > 0)
+        : [];
+      const images = Array.from(
+        new Set(
+          rawImages.length > 0
+            ? singleImage && !rawImages.includes(singleImage)
+              ? [singleImage, ...rawImages]
+              : rawImages
+            : singleImage
+            ? [singleImage]
+            : []
+        )
+      ).slice(0, 4);
+      const isNewArrival = body.isNewArrival !== false;
+      const rawSpecs = Array.isArray(body.specs) ? body.specs : [];
+      const specs = rawSpecs
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+        .slice(0, 6);
+
+      if (name.length < 2 || name.length > 100) {
+        res.status(400).json({ error: 'Please enter the laptop model name.' });
+        return;
+      }
+      if (category.length < 2 || category.length > 60) {
+        res.status(400).json({ error: 'Please enter the brand or category (e.g. HP Business Laptop).' });
+        return;
+      }
+      if (defaultPrice.length < 1 || defaultPrice.length > 40) {
+        res.status(400).json({ error: 'Please enter the laptop price.' });
+        return;
+      }
+      if (summary.length < 5 || summary.length > 400) {
+        res.status(400).json({ error: 'Please enter a short description of the laptop.' });
+        return;
+      }
+      if (images.length === 0 || !images.every((url) => isValidLaptopImageUrl(url))) {
+        res.status(400).json({
+          error: 'Please upload 1 to 4 valid laptop photos (PNG, JPEG, WebP) or https:// image URLs.',
+        });
+        return;
+      }
+      if (specs.length === 0) {
+        res.status(400).json({ error: 'Please provide at least one hardware specification.' });
+        return;
+      }
+
+      const result = await updateCustomLaptop(id, {
+        name,
+        category,
+        image: images[0],
+        images,
+        imageAlt: `${name} — ${category} available at M.M TECH SOLUTION`,
+        defaultPrice,
+        summary,
+        specs,
+        isNewArrival,
+      });
+
+      if (!result) {
+        res.status(404).json({ error: 'Laptop not found.' });
+        return;
+      }
+
+      const prevImages = new Set(
+        [
+          ...(Array.isArray(result.previous.images) ? result.previous.images : []),
+          result.previous.image,
+        ].filter(Boolean)
+      );
+      const nextImages = new Set(images);
+      for (const oldUrl of prevImages) {
+        if (!nextImages.has(oldUrl) && oldUrl.startsWith('/uploads/')) {
+          const fileName = oldUrl.slice('/uploads/'.length);
+          if (/^[a-f0-9-]{36}\.(png|jpg|webp)$/.test(fileName)) {
+            const filePath = path.resolve(UPLOADS_DIR, fileName);
+            if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
+              fs.unlinkSync(filePath);
+            }
+          }
+        }
+      }
+
+      res.json({ laptop: result.updated });
     })
   );
 

@@ -35,7 +35,7 @@ export function HeroSection({
       id="system"
       className="relative overflow-hidden border-b border-slate-200 bg-[#081226] bg-[radial-gradient(ellipse_at_top_right,_rgba(37,99,235,0.22),_transparent_55%),radial-gradient(ellipse_at_bottom_left,_rgba(56,189,248,0.10),_transparent_50%)]"
     >
-      <div className="mx-auto max-w-6xl px-4 pt-10 pb-12 sm:px-6 sm:pt-12 sm:pb-14 lg:px-8 lg:pt-16 lg:pb-18">
+      <div className="mx-auto max-w-6xl px-4 pt-7 pb-10 sm:px-6 sm:pt-12 sm:pb-14 lg:px-8 lg:pt-16 lg:pb-18">
         <div className="grid grid-cols-1 items-stretch gap-8 sm:gap-10 lg:grid-cols-12 lg:gap-12">
           {/* Left Column: Title, Short Description, Prominent CTA */}
           <motion.div

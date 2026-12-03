@@ -1,4 +1,4 @@
-import { Menu, User, X } from 'lucide-react';
+import { Lock, Menu, User, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { BRAND_NAME } from '../data/workstationData';
@@ -8,7 +8,9 @@ import { EASE_SETTLE, ScrollProgressRule } from './MotionPrimitives';
 
 interface NavbarProps {
   user: AuthUser | null;
+  isOwner: boolean;
   onOpenAuth: (mode?: 'login' | 'register') => void;
+  onOpenStoreManager: () => void;
   onGetStarted: () => void;
 }
 
@@ -20,7 +22,13 @@ const NAV_LINKS = [
   { label: 'Location', href: '#location' },
 ];
 
-export function Navbar({ user, onOpenAuth, onGetStarted }: NavbarProps) {
+export function Navbar({
+  user,
+  isOwner,
+  onOpenAuth,
+  onOpenStoreManager,
+  onGetStarted,
+}: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -182,6 +190,18 @@ export function Navbar({ user, onOpenAuth, onGetStarted }: NavbarProps) {
                   className="mt-2 flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] cursor-pointer"
                 >
                   Get Started
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenStoreManager();
+                  }}
+                  className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#081226] cursor-pointer"
+                >
+                  <Lock className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                  <span>{isOwner ? 'Manage Store (Owner)' : 'Store Owner Login'}</span>
                 </button>
               </nav>
             </div>

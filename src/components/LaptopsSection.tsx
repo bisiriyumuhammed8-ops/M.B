@@ -17,6 +17,7 @@ interface LaptopsSectionProps {
   onRequestDelivery: (laptop: LaptopModel) => void;
   onPreviewLaptop: (laptop: LaptopModel, photoIndex?: number) => void;
   onOpenStoreManager: (tab: 'prices' | 'add-laptop') => void;
+  onEditLaptop?: (laptop: LaptopModel) => void;
 }
 
 export function LaptopsSection({
@@ -28,6 +29,7 @@ export function LaptopsSection({
   onRequestDelivery,
   onPreviewLaptop,
   onOpenStoreManager,
+  onEditLaptop,
 }: LaptopsSectionProps) {
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [activePhotoById, setActivePhotoById] = useState<Record<string, number>>({});
@@ -283,9 +285,22 @@ export function LaptopsSection({
                           </span>
                         </div>
 
-                        <h3 className="mt-2.5 text-xl font-semibold tracking-tight text-[#081226]">
-                          {laptop.name}
-                        </h3>
+                        <div className="mt-2.5 flex items-start justify-between gap-2">
+                          <h3 className="text-xl font-semibold tracking-tight text-[#081226]">
+                            {laptop.name}
+                          </h3>
+                          {isOwner && laptop.isCustom && onEditLaptop && (
+                            <button
+                              type="button"
+                              onClick={() => onEditLaptop(laptop)}
+                              aria-label={`Edit ${laptop.name}`}
+                              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#081226] transition-colors hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3 text-[#2563EB]" aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                        </div>
 
                         <p className="mt-2 text-sm leading-relaxed text-[#475569]">
                           {laptop.summary}
