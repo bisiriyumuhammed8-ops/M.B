@@ -51,8 +51,42 @@ const INITIAL_PRICES: Record<string, string> = Object.fromEntries([
   ...TRAINING_PROGRAMS.map((program) => [program.id, program.defaultPrice]),
 ]);
 
+const INTRO_SEEN_KEY = 'mmtech_intro_seen';
+const AUTH_TOKEN_KEY = 'mmtech_auth_token';
+const ADMIN_TOKEN_KEY = 'mmtech_admin_token';
+
+function readStoredString(storage: 'local' | 'session', key: string): string | null {
+  try {
+    const store = storage === 'local' ? window.localStorage : window.sessionStorage;
+    const val = store.getItem(key);
+    return val && val.trim().length > 0 ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredString(storage: 'local' | 'session', key: string, value: string | null): void {
+  try {
+    const store = storage === 'local' ? window.localStorage : window.sessionStorage;
+    if (value) {
+      store.setItem(key, value);
+    } else {
+      store.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 export default function App() {
-  const [hasEntered, setHasEntered] = useState(false);
+  const [hasEntered, setHasEntered] = useState(
+    () => readStoredString('session', INTRO_SEEN_KEY) === '1'
+  );
+  const [restoringSession, setRestoringSession] = useState(
+    () =>
+      Boolean(readStoredString('local', AUTH_TOKEN_KEY)) ||
+      Boolean(readStoredString('local', ADMIN_TOKEN_KEY))
+  );
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [customLaptops, setCustomLaptops] = useState<LaptopModel[]>([]);
   const [prices, setPrices] = useState<Record<string, string>>(INITIAL_PRICES);
@@ -62,6 +96,7 @@ export default function App() {
   const [selectedItemId, setSelectedItemId] = useState<string>('pro');
   const [deliveryItemName, setDeliveryItemName] = useState<string>('');
   const [previewSystemId, setPreviewSystemId] = useState<string | null>(null);
+  const [previewPhotoIndex, setPreviewPhotoIndex] = useState<number>(0);
 
   const [storeManagerOpen, setStoreManagerOpen] = useState(false);
   const [storeManagerTab, setStoreManagerTab] = useState<'prices' | 'add-laptop' | 'orders'>('prices');
@@ -161,6 +196,11 @@ export default function App() {
     });
   }, [hasWebsiteAccess, activeToken]);
 
+  const updateAdminToken = useCallback((token: string | null) => {
+    setAdminToken(token);
+    writeStoredString('local', ADMIN_TOKEN_KEY, token);
+  }, []);
+
   const fetchAccountRecords = useCallback(async (token: string) => {
     setLoadingRecords(true);
     try {
@@ -209,9 +249,76 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const savedAuthToken = readStoredString('local', AUTH_TOKEN_KEY);
+    const savedAdminToken = readStoredString('local', ADMIN_TOKEN_KEY);
+
+    if (!savedAuthToken && !savedAdminToken) {
+      setRestoringSession(false);
+      return;
+    }
+
+    let cancelled = false;
+    const restore = async () => {
+      await Promise.all([
+        savedAuthToken
+          ? safeFetchJson<{ user?: AuthUser; error?: string }>('/api/auth/me', {
+              headers: { Authorization: `Bearer ${savedAuthToken}` },
+            }).then((res) => {
+              if (cancelled) return;
+              if (res.ok && res.data?.user) {
+                setAuthToken(savedAuthToken);
+                setAuthUser(res.data.user);
+                if (res.data.user.language && res.data.user.language in AUTH_TRANSLATIONS) {
+                  setLanguage(res.data.user.language as LanguageCode);
+                }
+                void fetchAccountRecords(savedAuthToken);
+              } else if (res.status === 401) {
+                writeStoredString('local', AUTH_TOKEN_KEY, null);
+              }
+            })
+          : Promise.resolve(),
+        savedAdminToken
+          ? safeFetchJson<{ ok?: boolean; error?: string }>('/api/admin/verify', {
+              headers: { Authorization: `Bearer ${savedAdminToken}` },
+            }).then((res) => {
+              if (cancelled) return;
+              if (res.ok && res.data?.ok) {
+                setAdminToken(savedAdminToken);
+              } else if (res.status === 401) {
+                writeStoredString('local', ADMIN_TOKEN_KEY, null);
+              }
+            })
+          : Promise.resolve(),
+      ]);
+
+      if (!cancelled) {
+        setRestoringSession(false);
+      }
+    };
+
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchAccountRecords]);
+
+  const anyModalOpen =
+    getStartedOpen || storeManagerOpen || authModalOpen || Boolean(previewSystemId);
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [anyModalOpen]);
+
   const handleAuthenticated = (token: string, user: AuthUser) => {
     setAuthToken(token);
     setAuthUser(user);
+    writeStoredString('local', AUTH_TOKEN_KEY, token);
     if (user.language && user.language in AUTH_TRANSLATIONS) {
       setLanguage(user.language as LanguageCode);
     }
@@ -221,6 +328,7 @@ export default function App() {
   const handleLogout = () => {
     setAuthToken(null);
     setAuthUser(null);
+    writeStoredString('local', AUTH_TOKEN_KEY, null);
     setInquiries([]);
     setTrainingRegistrations([]);
     setDeliveryRequests([]);
@@ -269,12 +377,13 @@ export default function App() {
         ...customLaptopDefaults,
       });
     } else if (res.status === 401) {
-      setAdminToken(null);
+      updateAdminToken(null);
       openStoreManager('prices');
     }
   };
 
   const handleLoaderComplete = useCallback(() => {
+    writeStoredString('session', INTRO_SEEN_KEY, '1');
     setHasEntered(true);
   }, []);
 
@@ -289,7 +398,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className={`min-h-screen overflow-x-hidden ${
+        className={`min-h-screen overflow-x-clip ${
           hasWebsiteAccess ? 'bg-white text-[#0F172A]' : 'bg-[#081226] text-white'
         }`}
       >
@@ -313,13 +422,13 @@ export default function App() {
       )}
 
       {!hasWebsiteAccess ? (
-        hasEntered ? (
+        hasEntered && !restoringSession ? (
           <AccessGate
             whatsappNumber={whatsappNumber}
             language={language}
             onLanguageChange={setLanguage}
             onVisitorAuthenticated={handleAuthenticated}
-            onOwnerAuthenticated={(token) => setAdminToken(token)}
+            onOwnerAuthenticated={updateAdminToken}
           />
         ) : null
       ) : (
@@ -363,7 +472,7 @@ export default function App() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setAdminToken(null)}
+                      onClick={() => updateAdminToken(null)}
                       className="font-medium text-white hover:text-[#E04F00] transition-colors cursor-pointer"
                     >
                       Lock
@@ -413,7 +522,10 @@ export default function App() {
         <HeroSection
           whatsappNumber={whatsappNumber}
           onGetStarted={() => handleOpenGetStarted()}
-          onPreviewHeroSystem={() => setPreviewSystemId('pro')}
+          onPreviewHeroSystem={() => {
+            setPreviewPhotoIndex(0);
+            setPreviewSystemId('pro');
+          }}
         />
         <LaptopsSection
           laptops={allLaptops}
@@ -422,7 +534,10 @@ export default function App() {
           isOwner={Boolean(adminToken)}
           onSelectLaptop={(laptop) => handleOpenGetStarted(laptop)}
           onRequestDelivery={handleRequestDelivery}
-          onPreviewLaptop={(laptop) => setPreviewSystemId(laptop.id)}
+          onPreviewLaptop={(laptop, photoIndex = 0) => {
+            setPreviewPhotoIndex(photoIndex);
+            setPreviewSystemId(laptop.id);
+          }}
           onOpenStoreManager={openStoreManager}
         />
         <ChildTrainingSection
@@ -446,7 +561,10 @@ export default function App() {
             void handleResetPrices();
           }}
           onSelectTier={(tier) => handleOpenGetStarted(tier)}
-          onPreviewTier={(tier) => setPreviewSystemId(tier.id)}
+          onPreviewTier={(tier) => {
+            setPreviewPhotoIndex(0);
+            setPreviewSystemId(tier.id);
+          }}
           onOpenStoreManager={openStoreManager}
         />
         <DeliveryRequestSection
@@ -457,7 +575,10 @@ export default function App() {
           authUser={authUser}
           preselectedItemName={deliveryItemName}
           onOpenAuth={openAuthModal}
-          onPreviewSystem={(itemId) => setPreviewSystemId(itemId)}
+          onPreviewSystem={(itemId) => {
+            setPreviewPhotoIndex(0);
+            setPreviewSystemId(itemId);
+          }}
           onDeliverySaved={() => {
             if (authToken) {
               void fetchAccountRecords(authToken);
@@ -487,7 +608,7 @@ export default function App() {
         rel="noopener noreferrer"
         aria-label="Chat with M.M TECH on WhatsApp"
         title="Chat on WhatsApp"
-        className="fixed right-4 bottom-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform duration-150 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+        className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform duration-150 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
       >
         <WhatsAppIcon className="h-6 w-6" />
       </a>
@@ -502,7 +623,10 @@ export default function App() {
         authUser={authUser}
         onClose={() => setGetStartedOpen(false)}
         onSelectItemId={setSelectedItemId}
-        onPreviewSystem={(itemId) => setPreviewSystemId(itemId)}
+        onPreviewSystem={(itemId) => {
+          setPreviewPhotoIndex(0);
+          setPreviewSystemId(itemId);
+        }}
         onInquirySaved={() => {
           if (authToken) {
             void fetchAccountRecords(authToken);
@@ -512,17 +636,26 @@ export default function App() {
 
       <SystemPreviewModal
         systemId={previewSystemId}
+        initialPhotoIndex={previewPhotoIndex}
         catalogItems={catalogItems}
         prices={prices}
         whatsappNumber={whatsappNumber}
-        onClose={() => setPreviewSystemId(null)}
-        onSelectSystemId={(itemId) => setPreviewSystemId(itemId)}
+        onClose={() => {
+          setPreviewSystemId(null);
+          setPreviewPhotoIndex(0);
+        }}
+        onSelectSystemId={(itemId) => {
+          setPreviewPhotoIndex(0);
+          setPreviewSystemId(itemId);
+        }}
         onOrderSystem={(item) => {
           setPreviewSystemId(null);
+          setPreviewPhotoIndex(0);
           handleOpenGetStarted(item);
         }}
         onRequestDelivery={(item) => {
           setPreviewSystemId(null);
+          setPreviewPhotoIndex(0);
           handleRequestDelivery(item);
         }}
       />
@@ -535,8 +668,8 @@ export default function App() {
         laptops={allLaptops}
         prices={prices}
         onClose={() => setStoreManagerOpen(false)}
-        onAdminAuthenticated={(token) => setAdminToken(token)}
-        onAdminLogout={() => setAdminToken(null)}
+        onAdminAuthenticated={updateAdminToken}
+        onAdminLogout={() => updateAdminToken(null)}
         onVisitorGateUpdated={(enabled) => setRequireVisitorLogin(enabled)}
         onPricesUpdated={(nextPrices) => setPrices((prev) => ({ ...prev, ...nextPrices }))}
         onPricesReset={() => {

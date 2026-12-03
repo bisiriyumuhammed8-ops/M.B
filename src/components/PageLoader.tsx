@@ -38,7 +38,7 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
     }
 
     const startTime = performance.now();
-    const duration = 2400;
+    const duration = 1150;
     let rafId = 0;
     let fadeTimer = 0;
 
@@ -52,20 +52,20 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
         rafId = window.requestAnimationFrame(tick);
       } else {
         setFadingOut(true);
-        fadeTimer = window.setTimeout(finish, 340);
+        fadeTimer = window.setTimeout(finish, 240);
       }
     };
 
     rafId = window.requestAnimationFrame(tick);
     const phraseTimer = window.setInterval(() => {
       setPhraseIndex((prev) => (prev + 1) % LOADER_PHRASES.length);
-    }, 820);
+    }, 480);
     // Fallback in case a mobile browser throttles requestAnimationFrame
     const safetyTimer = window.setTimeout(() => {
       setProgress(100);
       setFadingOut(true);
-      fadeTimer = window.setTimeout(finish, 250);
-    }, 2800);
+      fadeTimer = window.setTimeout(finish, 200);
+    }, 1500);
 
     return () => {
       window.cancelAnimationFrame(rafId);
@@ -154,8 +154,8 @@ export function PageLoader({ onComplete }: PageLoaderProps) {
         {/* Progress Bar */}
         <div className="mt-7 h-1.5 w-full overflow-hidden rounded-full bg-[#1E3A6E]">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#60A5FA] transition-[width] duration-75"
-            style={{ width: `${progress}%` }}
+            className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#2563EB] to-[#60A5FA] transition-transform duration-75 will-change-transform"
+            style={{ transform: `scaleX(${progress / 100})` }}
           />
         </div>
 

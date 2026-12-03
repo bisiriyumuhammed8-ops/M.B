@@ -633,6 +633,10 @@ async function startServer() {
     })
   );
 
+  app.get('/api/admin/verify', requireAdmin, (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
   app.post(
     '/api/admin/claim',
     asyncHandler(async (req: Request, res: Response) => {
@@ -841,7 +845,24 @@ async function startServer() {
       const defaultPrice =
         typeof body.defaultPrice === 'string' ? body.defaultPrice.trim() : '';
       const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
-      const image = typeof body.image === 'string' ? body.image.trim() : '';
+      const singleImage = typeof body.image === 'string' ? body.image.trim() : '';
+      const rawImages = Array.isArray(body.images)
+        ? body.images
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter((item) => item.length > 0)
+        : [];
+      const images = Array.from(
+        new Set(
+          rawImages.length > 0
+            ? singleImage && !rawImages.includes(singleImage)
+              ? [singleImage, ...rawImages]
+              : rawImages
+            : singleImage
+            ? [singleImage]
+            : []
+        )
+      ).slice(0, 4);
       const isNewArrival = body.isNewArrival !== false;
       const rawSpecs = Array.isArray(body.specs) ? body.specs : [];
       const specs = rawSpecs
@@ -859,15 +880,17 @@ async function startServer() {
         return;
       }
       if (defaultPrice.length < 1 || defaultPrice.length > 40) {
-        res.status(400).json({ error: 'Please enter the laptop price (e.g. ₦580,000).' });
+        res.status(400).json({ error: 'Please enter the laptop price.' });
         return;
       }
       if (summary.length < 5 || summary.length > 400) {
         res.status(400).json({ error: 'Please enter a short description of the laptop.' });
         return;
       }
-      if (!isValidLaptopImageUrl(image)) {
-        res.status(400).json({ error: 'Please upload a laptop photo or enter a valid https:// image URL.' });
+      if (images.length === 0 || !images.every((url) => isValidLaptopImageUrl(url))) {
+        res.status(400).json({
+          error: 'Please upload 1 to 4 valid laptop photos (PNG, JPEG, WebP) or https:// image URLs.',
+        });
         return;
       }
       if (specs.length === 0) {
@@ -879,7 +902,8 @@ async function startServer() {
         id: `laptop-${crypto.randomUUID().slice(0, 8)}`,
         name,
         category,
-        image,
+        image: images[0],
+        images,
         imageAlt: `${name} — ${category} available at M.M TECH SOLUTION`,
         defaultPrice,
         summary,
@@ -910,12 +934,17 @@ async function startServer() {
         return;
       }
 
-      if (target.image.startsWith('/uploads/')) {
-        const fileName = target.image.slice('/uploads/'.length);
-        if (/^[a-f0-9-]{36}\.(png|jpg|webp)$/.test(fileName)) {
-          const filePath = path.resolve(UPLOADS_DIR, fileName);
-          if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
+      const allTargetImages = Array.from(
+        new Set([...(Array.isArray(target.images) ? target.images : []), target.image].filter(Boolean))
+      );
+      for (const imgUrl of allTargetImages) {
+        if (imgUrl.startsWith('/uploads/')) {
+          const fileName = imgUrl.slice('/uploads/'.length);
+          if (/^[a-f0-9-]{36}\.(png|jpg|webp)$/.test(fileName)) {
+            const filePath = path.resolve(UPLOADS_DIR, fileName);
+            if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
+              fs.unlinkSync(filePath);
+            }
           }
         }
       }

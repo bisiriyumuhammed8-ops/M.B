@@ -62,6 +62,7 @@ export interface StoredLaptop {
   name: string;
   category: string;
   image: string;
+  images?: string[];
   imageAlt: string;
   defaultPrice: string;
   summary: string;

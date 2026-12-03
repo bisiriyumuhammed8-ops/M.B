@@ -26,6 +26,7 @@ export interface LaptopModel {
   name: string;
   category: string;
   image: string;
+  images?: string[];
   imageAlt: string;
   defaultPrice: string;
   summary: string;
@@ -307,6 +308,7 @@ export interface SystemCatalogItem {
   name: string;
   category: string;
   image: string;
+  images?: string[];
   imageAlt: string;
   defaultPrice: string;
   summary: string;
@@ -316,24 +318,37 @@ export interface SystemCatalogItem {
 
 export function buildSystemCatalog(laptops: LaptopModel[]): SystemCatalogItem[] {
   return [
-    ...laptops.map((laptop) => ({
-      id: laptop.id,
-      kind: 'laptop' as const,
-      name: laptop.name,
-      category: laptop.category,
-      image: laptop.image,
-      imageAlt: laptop.imageAlt,
-      defaultPrice: laptop.defaultPrice,
-      summary: laptop.summary,
-      specs: laptop.specs,
-      isNewArrival: laptop.isNewArrival,
-    })),
+    ...laptops.map((laptop) => {
+      const gallery = Array.from(
+        new Set(
+          (Array.isArray(laptop.images) && laptop.images.length > 0
+            ? laptop.images
+            : [laptop.image]
+          ).filter(Boolean)
+        )
+      ).slice(0, 4);
+
+      return {
+        id: laptop.id,
+        kind: 'laptop' as const,
+        name: laptop.name,
+        category: laptop.category,
+        image: gallery[0] || laptop.image,
+        images: gallery,
+        imageAlt: laptop.imageAlt,
+        defaultPrice: laptop.defaultPrice,
+        summary: laptop.summary,
+        specs: laptop.specs,
+        isNewArrival: laptop.isNewArrival,
+      };
+    }),
     ...PRICING_TIERS.map((tier) => ({
       id: tier.id,
       kind: 'workstation' as const,
       name: tier.name,
       category: tier.billingNote,
       image: tier.image,
+      images: [tier.image],
       imageAlt: tier.imageAlt,
       defaultPrice: tier.defaultPrice,
       summary: tier.subtitle,

@@ -1,9 +1,10 @@
 import { Menu, User, X } from 'lucide-react';
-import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useState } from 'react';
 import { BRAND_NAME } from '../data/workstationData';
 import type { AuthUser } from './AuthModal';
 import { BrandLogo } from './BrandLogo';
-import { ScrollProgressRule } from './MotionPrimitives';
+import { EASE_SETTLE, ScrollProgressRule } from './MotionPrimitives';
 
 interface NavbarProps {
   user: AuthUser | null;
@@ -21,6 +22,17 @@ const NAV_LINKS = [
 
 export function Navbar({ user, onOpenAuth, onGetStarted }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   const accountLabel = user ? user.name.split(' ')[0] : 'Sign In';
 
@@ -101,72 +113,81 @@ export function Navbar({ user, onOpenAuth, onGetStarted }: NavbarProps) {
       </div>
 
       {/* Mobile Dropdown Navigation */}
-      {mobileMenuOpen && (
-        <div
-          id="mobile-navigation"
-          className="md:hidden border-t border-slate-200 bg-white px-4 py-4 sm:px-6"
-        >
-          <nav aria-label="Mobile" className="flex flex-col gap-1">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#334155] transition-colors hover:bg-slate-100 hover:text-[#081226]"
-              >
-                {link.label}
-              </a>
-            ))}
+      <AnimatePresence initial={false}>
+        {mobileMenuOpen && (
+          <motion.div
+            id="mobile-navigation"
+            key="mobile-navigation-drawer"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.22, ease: EASE_SETTLE }}
+            className="md:hidden overflow-hidden border-t border-slate-200 bg-white"
+          >
+            <div className="px-4 py-4 sm:px-6">
+              <nav aria-label="Mobile" className="flex flex-col gap-1">
+                {NAV_LINKS.map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#334155] transition-colors hover:bg-slate-100 hover:text-[#081226]"
+                  >
+                    {link.label}
+                  </a>
+                ))}
 
-            {!user ? (
-              <div className="mt-2 grid grid-cols-2 gap-2">
+                {!user ? (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth('login');
+                      }}
+                      className="flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-semibold text-[#081226] cursor-pointer"
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth('register');
+                      }}
+                      className="flex min-h-[44px] items-center justify-center rounded-xl border border-[#2563EB] bg-[#EFF6FF] px-3 py-2 text-sm font-semibold text-[#2563EB] cursor-pointer"
+                    >
+                      Create Account
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenAuth('login');
+                    }}
+                    className="mt-2 flex min-h-[44px] items-center justify-center rounded-xl border border-[#2563EB]/40 bg-[#EFF6FF] px-3 py-2 text-sm font-semibold text-[#2563EB] cursor-pointer"
+                  >
+                    My Account ({user.name})
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    onOpenAuth('login');
+                    onGetStarted();
                   }}
-                  className="flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-semibold text-[#081226] cursor-pointer"
+                  className="mt-2 flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] cursor-pointer"
                 >
-                  Sign In
+                  Get Started
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenAuth('register');
-                  }}
-                  className="flex min-h-[44px] items-center justify-center rounded-xl border border-[#2563EB] bg-[#EFF6FF] px-3 py-2 text-sm font-semibold text-[#2563EB] cursor-pointer"
-                >
-                  Create Account
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenAuth('login');
-                }}
-                className="mt-2 flex min-h-[44px] items-center justify-center rounded-xl border border-[#2563EB]/40 bg-[#EFF6FF] px-3 py-2 text-sm font-semibold text-[#2563EB] cursor-pointer"
-              >
-                My Account ({user.name})
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onGetStarted();
-              }}
-              className="mt-2 flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#E04F00] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#F25C05] cursor-pointer"
-            >
-              Get Started
-            </button>
-          </nav>
-        </div>
-      )}
+              </nav>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ScrollProgressRule />
     </header>
   );

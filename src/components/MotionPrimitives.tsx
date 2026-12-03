@@ -14,14 +14,14 @@ export function RevealBlock({
   children,
   className,
   delay = 0,
-  y = 14,
+  y = 10,
 }: RevealBlockProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.06 }}
-      transition={{ duration: 0.42, delay, ease: EASE_SETTLE }}
+      viewport={{ once: true, amount: 0.02 }}
+      transition={{ duration: 0.32, delay, ease: EASE_SETTLE }}
       className={className}
     >
       {children}
@@ -36,13 +36,13 @@ interface StaggerCardProps {
 }
 
 export function StaggerCard({ children, index, className }: StaggerCardProps) {
-  const delay = Math.min(index * 0.06, 0.24);
+  const delay = Math.min(index * 0.045, 0.15);
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
+      initial={{ opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.05 }}
-      transition={{ duration: 0.4, delay, ease: EASE_SETTLE }}
+      viewport={{ once: true, amount: 0.02 }}
+      transition={{ duration: 0.3, delay, ease: EASE_SETTLE }}
       className={className}
     >
       {children}

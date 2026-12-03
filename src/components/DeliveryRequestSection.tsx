@@ -110,6 +110,14 @@ export function DeliveryRequestSection({
     }
   }, [preselectedItemName]);
 
+  const firstDeliveryOptionLabel = deliveryItemOptions[0]?.label ?? '';
+
+  useEffect(() => {
+    if (!itemName && firstDeliveryOptionLabel) {
+      setItemName(firstDeliveryOptionLabel);
+    }
+  }, [itemName, firstDeliveryOptionLabel]);
+
   const activeZone =
     DELIVERY_ZONES.find((zone) => zone.id === selectedZoneId) ?? DELIVERY_ZONES[0];
   const catalogItems = buildSystemCatalog(laptops);
@@ -165,10 +173,42 @@ export function DeliveryRequestSection({
       : 'Quote on confirmation';
 
     setSubmitting(true);
-    const fsRes = await safeFetchJson<{
-      error?: string;
-      errors?: Array<{ message?: string }>;
-    }>(FORMSPREE_ENDPOINT, {
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    const dbRes = await safeFetchJson<{ error?: string }>('/api/delivery-requests', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        recipientName: cleanName,
+        recipientEmail: cleanEmail,
+        recipientPhone: cleanPhone,
+        itemName,
+        quantity: parsedQty,
+        deliveryZone: activeZone.label,
+        deliveryFee: activeZone.fee,
+        deliveryAddress: cleanAddress,
+        preferredWindow,
+        notes: cleanNotes,
+      }),
+    });
+
+    if (!dbRes.ok) {
+      setSubmitting(false);
+      setErrorMessage(
+        dbRes.data?.error || dbRes.error || 'Could not submit delivery request. Please try again.'
+      );
+      setCanRetry(dbRes.isNetworkError);
+      return;
+    }
+
+    // Best-effort email alert so external service latency never blocks saving
+    void safeFetchJson(FORMSPREE_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -188,40 +228,6 @@ export function DeliveryRequestSection({
         deliveryAddress: cleanAddress,
         preferredWindow,
         notes: cleanNotes || 'None provided',
-      }),
-    });
-
-    if (!fsRes.ok) {
-      setSubmitting(false);
-      const detail = fsRes.data?.errors?.[0]?.message || fsRes.error;
-      setErrorMessage(
-        detail || 'Could not submit delivery request. Please try again.'
-      );
-      setCanRetry(fsRes.isNetworkError);
-      return;
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
-
-    await safeFetchJson('/api/delivery-requests', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        recipientName: cleanName,
-        recipientEmail: cleanEmail,
-        recipientPhone: cleanPhone,
-        itemName,
-        quantity: parsedQty,
-        deliveryZone: activeZone.label,
-        deliveryFee: activeZone.fee,
-        deliveryAddress: cleanAddress,
-        preferredWindow,
-        notes: cleanNotes,
       }),
     });
 

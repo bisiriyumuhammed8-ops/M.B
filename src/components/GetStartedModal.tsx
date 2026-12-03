@@ -102,10 +102,36 @@ export function GetStartedModal({
     setErrorMessage('');
     setSubmitting(true);
 
-    const fsRes = await safeFetchJson<{
-      error?: string;
-      errors?: Array<{ message?: string }>;
-    }>(FORMSPREE_ENDPOINT, {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    const dbRes = await safeFetchJson<{ error?: string }>('/api/inquiries', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        contactName: trimmedName,
+        contactEmail: trimmedEmail,
+        selectionName: activeOption.name,
+        priceDisplay: activePrice,
+        notes: trimmedNotes,
+      }),
+    });
+
+    if (!dbRes.ok) {
+      setSubmitting(false);
+      setErrorMessage(
+        dbRes.data?.error || dbRes.error || 'Could not save your inquiry. Please try again.'
+      );
+      setCanRetry(dbRes.isNetworkError);
+      return;
+    }
+
+    // Best-effort email alert so external service latency never blocks saving
+    void safeFetchJson(FORMSPREE_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -119,35 +145,6 @@ export function GetStartedModal({
         configuration: activeOption.name,
         price: activePrice,
         notes: trimmedNotes || 'None provided',
-      }),
-    });
-
-    if (!fsRes.ok) {
-      setSubmitting(false);
-      const detail = fsRes.data?.errors?.[0]?.message || fsRes.error;
-      setErrorMessage(
-        detail || 'Could not deliver your inquiry. Please try again.'
-      );
-      setCanRetry(fsRes.isNetworkError);
-      return;
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
-
-    await safeFetchJson('/api/inquiries', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        contactName: trimmedName,
-        contactEmail: trimmedEmail,
-        selectionName: activeOption.name,
-        priceDisplay: activePrice,
-        notes: trimmedNotes,
       }),
     });
 
@@ -179,18 +176,22 @@ export function GetStartedModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: EASE_SETTLE }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081226]/70 p-3 backdrop-blur-sm sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#081226]/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="get-started-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.97 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: 0.2, ease: EASE_SETTLE }}
-            className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
           >
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden"
+            />
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#2563EB]">

@@ -11,12 +11,22 @@
     background-color: #ffffff;
     color: #0f172a;
     scroll-behavior: smooth;
-    overflow-x: hidden;
+    scroll-padding-top: 5rem;
+    overflow-x: clip;
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
   }
 
   /* Prevent iOS/Android mobile browsers from auto-zooming narrow inputs */

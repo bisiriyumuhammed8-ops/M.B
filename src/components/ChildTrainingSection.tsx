@@ -98,10 +98,40 @@ export function ChildTrainingSection({
       : '₦25,000';
 
     setSubmitting(true);
-    const fsRes = await safeFetchJson<{
-      error?: string;
-      errors?: Array<{ message?: string }>;
-    }>(FORMSPREE_ENDPOINT, {
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    const dbRes = await safeFetchJson<{ error?: string }>('/api/training-registrations', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        parentName: cleanParentName,
+        parentEmail: cleanParentEmail,
+        parentPhone: cleanParentPhone,
+        childName: cleanChildName,
+        childAge: parsedAge,
+        program: selectedProgram,
+        schedule,
+        notes: cleanNotes,
+      }),
+    });
+
+    if (!dbRes.ok) {
+      setSubmitting(false);
+      setErrorMessage(
+        dbRes.data?.error || dbRes.error || 'Could not submit registration. Please try again.'
+      );
+      setCanRetry(dbRes.isNetworkError);
+      return;
+    }
+
+    // Best-effort email alert so external service latency never blocks saving
+    void safeFetchJson(FORMSPREE_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -119,38 +149,6 @@ export function ChildTrainingSection({
         programFee: `${programPrice} / month`,
         schedule,
         notes: cleanNotes || 'None provided',
-      }),
-    });
-
-    if (!fsRes.ok) {
-      setSubmitting(false);
-      const detail = fsRes.data?.errors?.[0]?.message || fsRes.error;
-      setErrorMessage(
-        detail || 'Could not submit registration. Please try again.'
-      );
-      setCanRetry(fsRes.isNetworkError);
-      return;
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
-
-    await safeFetchJson('/api/training-registrations', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        parentName: cleanParentName,
-        parentEmail: cleanParentEmail,
-        parentPhone: cleanParentPhone,
-        childName: cleanChildName,
-        childAge: parsedAge,
-        program: selectedProgram,
-        schedule,
-        notes: cleanNotes,
       }),
     });
 

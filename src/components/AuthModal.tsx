@@ -298,7 +298,7 @@ export function AuthModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.98 }}
             transition={{ duration: 0.2, ease: EASE_SETTLE }}
-            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-7 text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
           >
             <div
               aria-hidden="true"

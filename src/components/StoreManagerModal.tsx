@@ -134,7 +134,7 @@ export function StoreManagerModal({
   const [spec1, setSpec1] = useState('');
   const [spec2, setSpec2] = useState('');
   const [spec3, setSpec3] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [laptopImages, setLaptopImages] = useState<string[]>(['', '', '', '']);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isNewArrival, setIsNewArrival] = useState(true);
   const [addingLaptop, setAddingLaptop] = useState(false);
@@ -186,7 +186,6 @@ export function StoreManagerModal({
   useEffect(() => {
     if (!isOpen) return;
     setActiveTab(initialTab);
-    setDraftPrices(prices);
     setPriceNotice('');
     setPriceError('');
     setPriceCanRetry(false);
@@ -196,7 +195,15 @@ export function StoreManagerModal({
     setAuthError('');
     setAuthCanRetry(false);
     setGateError('');
+  }, [isOpen, initialTab]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setDraftPrices(prices);
+  }, [isOpen, prices]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     if (!adminToken) {
       setAdminRecords(null);
       void safeFetchJson<{ configured?: boolean; error?: string }>(
@@ -211,7 +218,7 @@ export function StoreManagerModal({
     } else {
       void fetchAdminRecords(adminToken);
     }
-  }, [isOpen, initialTab, prices, adminToken, fetchAdminRecords]);
+  }, [isOpen, adminToken, fetchAdminRecords]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -331,59 +338,188 @@ export function StoreManagerModal({
     setPriceNotice('Default prices restored.');
   };
 
-  const handlePhotoFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const preparePhotoForUpload = async (
+    file: File
+  ): Promise<{ mimeType: string; dataUrl: string; approxBytes: number }> => {
+    const readOriginal = () =>
+      new Promise<{ mimeType: string; dataUrl: string; approxBytes: number }>(
+        (resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            resolve({
+              mimeType: file.type,
+              dataUrl: String(reader.result || ''),
+              approxBytes: file.size,
+            });
+          reader.onerror = () => reject(new Error('Could not read file.'));
+          reader.readAsDataURL(file);
+        }
+      );
+
+    // Automatically downscale & compress large mobile camera photos (> 1.2 MB)
+    if (file.size <= 1_200_000 || typeof document === 'undefined') {
+      return readOriginal();
+    }
+
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      const loadedImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Image decode failed'));
+        img.src = objectUrl;
+      });
+      URL.revokeObjectURL(objectUrl);
+
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(loadedImg.width || 1, loadedImg.height || 1));
+      const targetWidth = Math.max(1, Math.round(loadedImg.width * scale));
+      const targetHeight = Math.max(1, Math.round(loadedImg.height * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return readOriginal();
+
+      ctx.drawImage(loadedImg, 0, 0, targetWidth, targetHeight);
+      const outputMime = file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+      const compressedDataUrl = canvas.toDataURL(outputMime, 0.84);
+      const base64Part = compressedDataUrl.split(',')[1] || '';
+      const compressedBytes = Math.ceil((base64Part.length * 3) / 4);
+
+      if (compressedBytes > 0 && compressedBytes < file.size) {
+        return {
+          mimeType: outputMime,
+          dataUrl: compressedDataUrl,
+          approxBytes: compressedBytes,
+        };
+      }
+      return readOriginal();
+    } catch {
+      return readOriginal();
+    }
+  };
+
+  const uploadSinglePhotoFile = async (
+    file: File
+  ): Promise<{ imageUrl?: string; error?: string; unauthorized?: boolean }> => {
+    if (!adminToken) return { error: 'Owner session expired.' };
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      return { error: 'Please choose PNG, JPEG, or WebP laptop images.' };
+    }
+
+    const prepared = await preparePhotoForUpload(file);
+    if (prepared.approxBytes > 4 * 1024 * 1024) {
+      return { error: 'Image is still larger than 4 MB. Please pick a smaller photo.' };
+    }
+
+    const res = await safeFetchJson<{ imageUrl?: string; error?: string }>(
+      '/api/admin/uploads',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: prepared.mimeType,
+          dataBase64: prepared.dataUrl,
+        }),
+      },
+      30000
+    );
+
+    if (!res.ok || !res.data?.imageUrl) {
+      return {
+        error: res.error || 'Photo upload failed. Please try again.',
+        unauthorized: res.status === 401,
+      };
+    }
+
+    return { imageUrl: res.data.imageUrl };
+  };
+
+  const handleSlotPhotoFileChange = async (
+    slotIndex: number,
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
     const file = event.target.files?.[0];
     if (!file || !adminToken) return;
 
     setLaptopError('');
     setLaptopCanRetry(false);
     setLaptopNotice('');
-
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setLaptopError('Please choose a PNG, JPEG, or WebP laptop image.');
-      return;
-    }
-    if (file.size > 4 * 1024 * 1024) {
-      setLaptopError('Image file must be smaller than 4 MB.');
-      return;
-    }
-
     setUploadingPhoto(true);
     try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read file.'));
-        reader.readAsDataURL(file);
-      });
-
-      const res = await safeFetchJson<{ imageUrl?: string; error?: string }>(
-        '/api/admin/uploads',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify({
-            fileName: file.name,
-            mimeType: file.type,
-            dataBase64: base64,
-          }),
-        },
-        30000
-      );
-
-      if (!res.ok || !res.data?.imageUrl) {
-        if (res.status === 401) onAdminLogout();
-        setLaptopError(res.error || 'Photo upload failed. Please try again.');
+      const result = await uploadSinglePhotoFile(file);
+      if (result.unauthorized) onAdminLogout();
+      if (!result.imageUrl) {
+        setLaptopError(result.error || 'Photo upload failed.');
         return;
       }
-
-      setImageUrl(res.data.imageUrl);
-      setLaptopNotice('Laptop photo uploaded and ready.');
+      setLaptopImages((prev) => {
+        const next = [...prev];
+        next[slotIndex] = result.imageUrl!;
+        return next;
+      });
+      setLaptopNotice(`Photo ${slotIndex + 1} uploaded and ready.`);
     } catch {
       setLaptopError('Could not read the selected image file.');
+    } finally {
+      setUploadingPhoto(false);
+      event.target.value = '';
+    }
+  };
+
+  const handleBatchPhotoFilesChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []).slice(0, 4);
+    if (files.length === 0 || !adminToken) return;
+
+    setLaptopError('');
+    setLaptopCanRetry(false);
+    setLaptopNotice('');
+    setUploadingPhoto(true);
+
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const result = await uploadSinglePhotoFile(file);
+        if (result.unauthorized) {
+          onAdminLogout();
+          setLaptopError(result.error || 'Owner session expired.');
+          return;
+        }
+        if (!result.imageUrl) {
+          setLaptopError(result.error || 'One of the photos failed to upload.');
+          continue;
+        }
+        uploadedUrls.push(result.imageUrl);
+      }
+
+      if (uploadedUrls.length > 0) {
+        setLaptopImages((prev) => {
+          const next = [...prev];
+          let uploadCursor = 0;
+          for (let i = 0; i < 4 && uploadCursor < uploadedUrls.length; i += 1) {
+            if (!next[i].trim()) {
+              next[i] = uploadedUrls[uploadCursor];
+              uploadCursor += 1;
+            }
+          }
+          for (let i = 0; i < 4 && uploadCursor < uploadedUrls.length; i += 1) {
+            next[i] = uploadedUrls[uploadCursor];
+            uploadCursor += 1;
+          }
+          return next;
+        });
+        setLaptopNotice(
+          `${uploadedUrls.length} laptop ${uploadedUrls.length === 1 ? 'photo' : 'photos'} uploaded and ready.`
+        );
+      }
+    } catch {
+      setLaptopError('Could not read one of the selected image files.');
     } finally {
       setUploadingPhoto(false);
       event.target.value = '';
@@ -401,7 +537,9 @@ export function StoreManagerModal({
     const cleanCategory = laptopCategory.trim();
     const cleanPrice = laptopPrice.trim();
     const cleanSummary = laptopSummary.trim();
-    const cleanImage = imageUrl.trim();
+    const cleanImages = Array.from(
+      new Set(laptopImages.map((url) => url.trim()).filter(Boolean))
+    ).slice(0, 4);
     const specs = [spec1.trim(), spec2.trim(), spec3.trim()].filter(Boolean);
 
     if (cleanName.length < 2) {
@@ -416,8 +554,8 @@ export function StoreManagerModal({
       setLaptopError('Please enter the laptop price.');
       return;
     }
-    if (!cleanImage) {
-      setLaptopError('Please upload a picture of the laptop or paste a photo link.');
+    if (cleanImages.length === 0) {
+      setLaptopError('Please upload at least 1 picture (up to 4 photos) or paste a photo link.');
       return;
     }
     if (cleanSummary.length < 5) {
@@ -443,7 +581,8 @@ export function StoreManagerModal({
           category: cleanCategory,
           defaultPrice: cleanPrice,
           summary: cleanSummary,
-          image: cleanImage,
+          image: cleanImages[0],
+          images: cleanImages,
           specs,
           isNewArrival,
         }),
@@ -466,7 +605,7 @@ export function StoreManagerModal({
     setSpec1('');
     setSpec2('');
     setSpec3('');
-    setImageUrl('');
+    setLaptopImages(['', '', '', '']);
     setLaptopNotice(`${res.data.laptop.name} is now live on the website!`);
   };
 
@@ -581,7 +720,7 @@ export function StoreManagerModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.98 }}
             transition={{ duration: 0.22, ease: EASE_SETTLE }}
-            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-7 text-[#0F172A] shadow-2xl sm:p-8"
+            className="relative max-h-[92dvh] sm:max-h-[90dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none sm:rounded-2xl border border-slate-200 bg-white p-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#0F172A] shadow-2xl sm:p-8"
           >
             <div
               aria-hidden="true"
@@ -1055,50 +1194,109 @@ export function StoreManagerModal({
                 ) : activeTab === 'add-laptop' ? (
                   <div className="mt-5 space-y-6">
                     <form onSubmit={handleAddLaptop} noValidate className="space-y-4">
-                      {/* Photo Upload or URL */}
+                      {/* Up to 4 Photo Uploads or URLs */}
                       <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                        <p className="text-xs font-semibold text-[#0F172A]">
-                          Laptop Picture
-                        </p>
-                        <div className="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-center">
-                          {/^(\/uploads\/|\/src\/assets\/|https?:\/\/)/i.test(
-                            imageUrl.trim()
-                          ) && (
-                            <div className="h-24 w-32 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-[#081226]">
-                              <img
-                                src={imageUrl.trim()}
-                                alt="New laptop preview"
-                                referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover"
-                              />
-                            </div>
-                          )}
-
-                          <div className="flex-1 space-y-2.5 min-w-0">
-                            <label className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-[#2563EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#2563EB] transition-colors hover:bg-[#EFF6FF] cursor-pointer">
-                              <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                              <span>
-                                {uploadingPhoto
-                                  ? 'Uploading Photo...'
-                                  : 'Upload Laptop Photo (PNG / JPG)'}
-                              </span>
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                onChange={handlePhotoFileChange}
-                                disabled={uploadingPhoto}
-                                className="sr-only"
-                              />
-                            </label>
-
-                            <input
-                              type="url"
-                              value={imageUrl}
-                              onChange={(e) => setImageUrl(e.target.value)}
-                              placeholder="Or paste https:// image link"
-                              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
-                            />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-[#0F172A]">
+                              Laptop Pictures ({laptopImages.filter((u) => u.trim()).length}/4)
+                            </p>
+                            <p className="text-[11px] text-[#64748B]">
+                              Upload up to 4 angles (front, keyboard, sides, ports) so buyers can inspect clearly.
+                            </p>
                           </div>
+                          <label className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[#2563EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] transition-colors hover:bg-[#EFF6FF] cursor-pointer">
+                            <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {uploadingPhoto ? 'Uploading...' : 'Select up to 4 Photos'}
+                            </span>
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={handleBatchPhotoFilesChange}
+                              disabled={uploadingPhoto}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {laptopImages.map((slotUrl, slotIdx) => {
+                            const hasPreview = /^(\/uploads\/|\/src\/assets\/|https?:\/\/)/i.test(
+                              slotUrl.trim()
+                            );
+                            return (
+                              <div
+                                key={`laptop-photo-slot-${slotIdx}`}
+                                className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-[#081226]">
+                                    {slotIdx === 0 ? 'Photo 1 (Main Cover)' : `Photo ${slotIdx + 1}`}
+                                  </span>
+                                  {slotUrl.trim() && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setLaptopImages((prev) => {
+                                          const next = [...prev];
+                                          next[slotIdx] = '';
+                                          return next;
+                                        })
+                                      }
+                                      aria-label={`Clear photo ${slotIdx + 1}`}
+                                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-[#E04F00] cursor-pointer"
+                                    >
+                                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2.5">
+                                  {hasPreview ? (
+                                    <div className="h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-[#081226]">
+                                      <img
+                                        src={slotUrl.trim()}
+                                        alt={`Laptop photo ${slotIdx + 1}`}
+                                        referrerPolicy="no-referrer"
+                                        className="h-full w-full object-cover"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <label className="flex h-14 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-[#F8FAFC] text-[#2563EB] hover:border-[#2563EB] cursor-pointer">
+                                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                                      <span className="mt-0.5 text-[10px] font-semibold">Upload</span>
+                                      <input
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp"
+                                        onChange={(e) => void handleSlotPhotoFileChange(slotIdx, e)}
+                                        disabled={uploadingPhoto}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                  )}
+
+                                  <input
+                                    type="url"
+                                    aria-label={`Photo ${slotIdx + 1} URL`}
+                                    value={slotUrl}
+                                    onChange={(e) =>
+                                      setLaptopImages((prev) => {
+                                        const next = [...prev];
+                                        next[slotIdx] = e.target.value;
+                                        return next;
+                                      })
+                                    }
+                                    placeholder={
+                                      hasPreview ? 'Photo ready' : 'Or paste https:// link'
+                                    }
+                                    className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
 
@@ -1282,6 +1480,11 @@ export function StoreManagerModal({
                                   </p>
                                   <p className="font-mono text-xs text-[#2563EB] tabular-nums">
                                     {prices[item.id] ?? item.defaultPrice}
+                                    {(item.images?.length ?? 1) > 1 && (
+                                      <span className="ml-2 font-sans text-[11px] font-medium text-[#64748B]">
+                                        · {item.images?.length} photos
+                                      </span>
+                                    )}
                                   </p>
                                 </div>
                               </div>

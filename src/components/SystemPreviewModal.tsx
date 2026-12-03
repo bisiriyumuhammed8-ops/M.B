@@ -9,7 +9,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BRAND_NAME,
   buildWhatsAppUrl,
@@ -21,6 +21,7 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface SystemPreviewModalProps {
   systemId: string | null;
+  initialPhotoIndex?: number;
   catalogItems: SystemCatalogItem[];
   prices: Record<string, string>;
   whatsappNumber: string;
@@ -35,6 +36,7 @@ type ZoomPercent = (typeof ZOOM_LEVELS)[number];
 
 export function SystemPreviewModal({
   systemId,
+  initialPhotoIndex = 0,
   catalogItems,
   prices,
   whatsappNumber,
@@ -44,17 +46,35 @@ export function SystemPreviewModal({
   onRequestDelivery,
 }: SystemPreviewModalProps) {
   const [zoomPercent, setZoomPercent] = useState<ZoomPercent>(100);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(initialPhotoIndex);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const stageTouchRef = useRef<{ x: number; y: number } | null>(null);
+  const lastSwipeAtRef = useRef<number>(0);
 
   const currentIndex = systemId
     ? catalogItems.findIndex((item) => item.id === systemId)
     : -1;
   const activeSystem =
     currentIndex >= 0 ? catalogItems[currentIndex] : null;
+  const activePhotos = activeSystem
+    ? Array.from(
+        new Set(
+          (Array.isArray(activeSystem.images) && activeSystem.images.length > 0
+            ? activeSystem.images
+            : [activeSystem.image]
+          ).filter(Boolean)
+        )
+      ).slice(0, 4)
+    : [];
+  const safePhotoIndex =
+    activePhotoIndex < activePhotos.length ? activePhotoIndex : 0;
+  const activePhotoUrl =
+    activePhotos[safePhotoIndex] || activeSystem?.image || '';
 
   useEffect(() => {
     setZoomPercent(100);
-  }, [systemId]);
+    setActivePhotoIndex(initialPhotoIndex);
+  }, [systemId, initialPhotoIndex]);
 
   useEffect(() => {
     if (!systemId || catalogItems.length === 0) return;
@@ -63,20 +83,36 @@ export function SystemPreviewModal({
       if (event.key === 'Escape') {
         onClose();
       } else if (event.key === 'ArrowRight' && currentIndex >= 0) {
-        const nextIndex = (currentIndex + 1) % catalogItems.length;
-        onSelectSystemId(catalogItems[nextIndex].id);
+        if (activePhotos.length > 1) {
+          setActivePhotoIndex((prev) => (prev + 1) % activePhotos.length);
+        } else {
+          const nextIndex = (currentIndex + 1) % catalogItems.length;
+          onSelectSystemId(catalogItems[nextIndex].id);
+        }
       } else if (event.key === 'ArrowLeft' && currentIndex >= 0) {
-        const prevIndex =
-          (currentIndex - 1 + catalogItems.length) % catalogItems.length;
-        onSelectSystemId(catalogItems[prevIndex].id);
+        if (activePhotos.length > 1) {
+          setActivePhotoIndex(
+            (prev) => (prev - 1 + activePhotos.length) % activePhotos.length
+          );
+        } else {
+          const prevIndex =
+            (currentIndex - 1 + catalogItems.length) % catalogItems.length;
+          onSelectSystemId(catalogItems[prevIndex].id);
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [systemId, currentIndex, catalogItems, onClose, onSelectSystemId]);
+  }, [systemId, currentIndex, catalogItems, activePhotos.length, onClose, onSelectSystemId]);
 
-  const handleStep = (direction: -1 | 1) => {
+  const handleStageStep = (direction: -1 | 1) => {
+    if (activePhotos.length > 1) {
+      setActivePhotoIndex(
+        (prev) => (prev + direction + activePhotos.length) % activePhotos.length
+      );
+      return;
+    }
     if (currentIndex < 0 || catalogItems.length === 0) return;
     const nextIndex =
       (currentIndex + direction + catalogItems.length) % catalogItems.length;
@@ -204,54 +240,146 @@ export function SystemPreviewModal({
             <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
               {/* Left: Large Photo Stage */}
               <div className="relative flex flex-col justify-between bg-[#081226] lg:col-span-7">
-                <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#081226]">
-                  {!failedImages[activeSystem.id] ? (
-                    <img
-                      src={activeSystem.image}
-                      alt={activeSystem.imageAlt}
-                      referrerPolicy="no-referrer"
-                      onClick={cycleImageZoom}
-                      onError={() =>
-                        setFailedImages((prev) => ({
-                          ...prev,
-                          [activeSystem.id]: true,
-                        }))
-                      }
-                      style={{ transform: `scale(${zoomPercent / 100})` }}
-                      className="h-full w-full object-contain transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-zoom-in"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center p-8 text-center text-white">
-                      <Cpu className="h-10 w-10 text-[#60A5FA]" aria-hidden="true" />
-                      <p className="mt-3 text-base font-semibold">{activeSystem.name}</p>
-                    </div>
+                <div
+                  className="relative aspect-[4/3] w-full bg-[#081226]"
+                  onTouchStart={(event) => {
+                    if (zoomPercent > 100 || event.touches.length !== 1) return;
+                    stageTouchRef.current = {
+                      x: event.touches[0].clientX,
+                      y: event.touches[0].clientY,
+                    };
+                  }}
+                  onTouchEnd={(event) => {
+                    const start = stageTouchRef.current;
+                    stageTouchRef.current = null;
+                    if (
+                      !start ||
+                      zoomPercent > 100 ||
+                      event.changedTouches.length === 0
+                    ) {
+                      return;
+                    }
+                    const dx = event.changedTouches[0].clientX - start.x;
+                    const dy = event.changedTouches[0].clientY - start.y;
+                    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                      lastSwipeAtRef.current = Date.now();
+                      handleStageStep(dx < 0 ? 1 : -1);
+                    }
+                  }}
+                >
+                  <div
+                    className={`h-full w-full ${
+                      zoomPercent > 100
+                        ? 'overflow-auto touch-pan-x touch-pan-y'
+                        : 'flex items-center justify-center overflow-hidden'
+                    }`}
+                  >
+                    {!failedImages[`${activeSystem.id}-${safePhotoIndex}`] ? (
+                      <img
+                        src={activePhotoUrl}
+                        alt={`${activeSystem.imageAlt} (Photo ${safePhotoIndex + 1} of ${activePhotos.length})`}
+                        referrerPolicy="no-referrer"
+                        onClick={() => {
+                          if (Date.now() - lastSwipeAtRef.current < 350) return;
+                          cycleImageZoom();
+                        }}
+                        onError={() =>
+                          setFailedImages((prev) => ({
+                            ...prev,
+                            [`${activeSystem.id}-${safePhotoIndex}`]: true,
+                          }))
+                        }
+                        style={{
+                          width: `${zoomPercent}%`,
+                          height: `${zoomPercent}%`,
+                          maxWidth: 'none',
+                        }}
+                        className={`object-contain transition-[width,height] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                          zoomPercent > 100 ? 'cursor-zoom-out' : 'cursor-zoom-in'
+                        }`}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center p-8 text-center text-white">
+                        <Cpu className="h-10 w-10 text-[#60A5FA]" aria-hidden="true" />
+                        <p className="mt-3 text-base font-semibold">{activeSystem.name}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {activePhotos.length > 1 && (
+                    <span className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/20 bg-[#081226]/75 px-2.5 py-1 font-mono text-xs font-semibold text-white tabular-nums">
+                      Photo {safePhotoIndex + 1} / {activePhotos.length}
+                    </span>
                   )}
 
                   {/* Zoom indicator */}
                   <span className="pointer-events-none absolute left-3 bottom-3 rounded-lg border border-white/20 bg-[#081226]/75 px-2.5 py-1 font-mono text-xs font-semibold text-white tabular-nums">
-                    {zoomPercent}%
+                    {zoomPercent}%{zoomPercent > 100 ? ' · Drag to pan' : ''}
                   </span>
 
                   {/* Prev / Next Overlay Controls */}
                   <button
                     type="button"
-                    onClick={() => handleStep(-1)}
-                    aria-label="Previous system picture"
+                    onClick={() => handleStageStep(-1)}
+                    aria-label={
+                      activePhotos.length > 1
+                        ? 'Previous photo of this laptop'
+                        : 'Previous system picture'
+                    }
                     className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#081226]/75 text-white transition-colors hover:bg-[#2563EB] cursor-pointer"
                   >
                     <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleStep(1)}
-                    aria-label="Next system picture"
+                    onClick={() => handleStageStep(1)}
+                    aria-label={
+                      activePhotos.length > 1
+                        ? 'Next photo of this laptop'
+                        : 'Next system picture'
+                    }
                     className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#081226]/75 text-white transition-colors hover:bg-[#2563EB] cursor-pointer"
                   >
                     <ChevronRight className="h-5 w-5" aria-hidden="true" />
                   </button>
                 </div>
 
-                {/* Thumbnail Strip */}
+                {/* Angles / Multi-Photo Gallery for Active System */}
+                {activePhotos.length > 1 && (
+                  <div className="border-t border-[#1E3A6E] bg-[#09142B] px-3 py-2.5">
+                    <p className="mb-2 text-[11px] font-semibold tracking-wide text-[#93C5FD] uppercase">
+                      All Photos of {activeSystem.name} ({safePhotoIndex + 1}/{activePhotos.length})
+                    </p>
+                    <div className="grid grid-cols-4 gap-2">
+                      {activePhotos.map((photoUrl, photoIdx) => {
+                        const isSelectedPhoto = photoIdx === safePhotoIndex;
+                        return (
+                          <button
+                            key={`${activeSystem.id}-angle-${photoIdx}`}
+                            type="button"
+                            onClick={() => setActivePhotoIndex(photoIdx)}
+                            aria-label={`View photo ${photoIdx + 1} of ${activeSystem.name}`}
+                            aria-pressed={isSelectedPhoto}
+                            className={`relative aspect-[4/3] overflow-hidden rounded-lg border-2 transition-all cursor-pointer ${
+                              isSelectedPhoto
+                                ? 'border-[#E04F00] opacity-100'
+                                : 'border-transparent opacity-65 hover:opacity-100'
+                            }`}
+                          >
+                            <img
+                              src={photoUrl}
+                              alt={`${activeSystem.name} angle ${photoIdx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Catalog Switcher Strip */}
                 <div className="flex items-center gap-2 overflow-x-auto border-t border-[#1E3A6E] bg-[#0B1730] px-3 py-2.5">
                   {catalogItems.map((item) => {
                     const isActive = item.id === activeSystem.id;
@@ -264,7 +392,7 @@ export function SystemPreviewModal({
                         aria-label={`View photo of ${item.name}`}
                         className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-all cursor-pointer ${
                           isActive
-                            ? 'border-[#E04F00] opacity-100'
+                            ? 'border-[#2563EB] opacity-100'
                             : 'border-transparent opacity-65 hover:opacity-100'
                         }`}
                       >
